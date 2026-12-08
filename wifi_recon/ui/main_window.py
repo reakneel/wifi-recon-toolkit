@@ -206,7 +206,7 @@ class MainWindow(QMainWindow):
         if answer != QMessageBox.StandardButton.Yes:
             return
         try:
-            session = self.history_store.record_geolocated_scan(self.scan_rows, fix)
+            session = self.history_store.record_geolocated_scan(self.scan_rows, fix, self.bluetooth_rows)
             self.environment_output.append(f"\n已保存测绘记录：{session} · {len(self.scan_rows)} 条 AP 观测")
         except Exception as exc:
             QMessageBox.warning(self, "保存测绘记录失败", str(exc))
