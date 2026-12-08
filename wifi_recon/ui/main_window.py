@@ -32,6 +32,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self._busy = False
         self.scan_rows = []
+        self.latest_scan_rows = []
         self.ap_inventory = AccessPointInventory()
         try:
             self.history_store = HistoryStore()
@@ -189,8 +190,8 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "读取 GPS 日志失败", str(exc))
 
     def _record_geo_scan(self):
-        if not self.scan_rows:
-            QMessageBox.information(self, "没有扫描数据", "请先完成一次 Wi-Fi 扫描。")
+        if not self.latest_scan_rows:
+            QMessageBox.information(self, "没有扫描数据", "请先完成一次包含 AP 结果的 Wi-Fi 扫描。")
             return
         if not self.gps_fixes:
             QMessageBox.information(self, "没有 GPS 数据", "请先导入 GPS NMEA 日志。")
@@ -201,13 +202,13 @@ class MainWindow(QMainWindow):
         fix = self.gps_fixes[-1]
         answer = QMessageBox.question(
             self, "确认位置关联",
-            f"将 {len(self.scan_rows)} 条 AP 观测关联到以下 GPS 坐标？\n"
+            f"将 {len(self.latest_scan_rows)} 条 AP 观测关联到以下 GPS 坐标？\n"
             f"{fix['latitude']}, {fix['longitude']}\n时间：{fix['observed_at']}（UTC）")
         if answer != QMessageBox.StandardButton.Yes:
             return
         try:
-            session = self.history_store.record_geolocated_scan(self.scan_rows, fix, self.bluetooth_rows)
-            self.environment_output.append(f"\n已保存测绘记录：{session} · {len(self.scan_rows)} 条 AP 观测")
+            session = self.history_store.record_geolocated_scan(self.latest_scan_rows, fix, self.bluetooth_rows)
+            self.environment_output.append(f"\n已保存测绘记录：{session} · {len(self.latest_scan_rows)} 条 AP 观测")
         except Exception as exc:
             QMessageBox.warning(self, "保存测绘记录失败", str(exc))
 
@@ -309,6 +310,7 @@ class MainWindow(QMainWindow):
     def _show_scan(self, result):
         current_rows, _raw = result
         current_count = len(current_rows)
+        self.latest_scan_rows = [dict(row) for row in current_rows]
         history_warning = ""
         if self.history_store:
             try:
