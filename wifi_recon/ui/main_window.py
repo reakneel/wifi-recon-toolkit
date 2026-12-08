@@ -202,8 +202,9 @@ class MainWindow(QMainWindow):
         fix = self.gps_fixes[-1]
         answer = QMessageBox.question(
             self, "确认位置关联",
-            f"将 {len(self.latest_scan_rows)} 条 AP 观测关联到以下 GPS 坐标？\n"
-            f"{fix['latitude']}, {fix['longitude']}\n时间：{fix['observed_at']}（UTC）")
+            f"将 {len(self.latest_scan_rows)} 条 AP 观测和 {len(self.bluetooth_rows)} 个蓝牙设备关联到以下 GPS 坐标？\n"
+            f"{fix['latitude']}, {fix['longitude']}\n时间：{fix['observed_at']}（UTC）\n"
+            "请确认该定位时间与扫描时刻相符；位置关联由你手动确认。")
         if answer != QMessageBox.StandardButton.Yes:
             return
         try:
