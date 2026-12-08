@@ -65,7 +65,9 @@ python -m wifi_recon.main
 ```powershell
 python -m compileall -q wifi_recon tests
 python -m unittest discover -s tests -v
+python -m pip install build
 python -m build
+python scripts/package_source.py
 ```
 
 GitHub Actions 在 Windows runner 上执行编译、单元测试和 Python 包构建。它不能验证你的 AR9271 驱动、Npcap raw 802.11、AX200 WLAN 托管扫描、实际 GPS 数据或蓝牙设备枚举结果。
