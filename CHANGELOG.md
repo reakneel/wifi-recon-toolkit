@@ -1,32 +1,42 @@
 # Changelog
 
-## 0.4.0 — AR9271 passive capture implementation
+## dev0.6.0 — Bluetooth, GPS and wireless environment mapping
+- Add Windows PnP Bluetooth device inventory for devices already enumerated by the OS; no active pairing or BLE scan is implied.
+- Add NMEA RMC log import with checksum handling, valid-fix filtering, UTC timestamps and coordinate conversion.
+- Add explicit user-confirmed association between the current AP scan and an imported GPS point.
+- Persist geolocated observations in the local SQLite history store.
+- Export local survey observations as GeoJSON.
+- Keep location acquisition local and user-initiated; no location upload or online map dependency.
 
-- Add bounded-duration passive capture through TShark/Npcap with an explicit Monitor Mode request (\`-I\`).
-- Add interface selection and capture-duration controls to the desktop UI.
-- Save raw captures as PCAP/PCAPNG and summarize Beacon / Probe Response metadata (SSID, BSSID, channel, radiotap signal where available).
-- Keep capture receive-only: no channel hopping, frame injection, deauthentication, or credential collection.
-- Add parser and capture-input validation tests. Physical AR9271/Npcap capture remains subject to Windows driver validation.
+## dev0.5.0 — Defensive audit history
+- Add local SQLite scan sessions, AP inventory history and audit findings.
+- Track AP first/last seen and scan counts by normalized BSSID.
+- Keep anonymous AP observations out of the stable BSSID inventory.
+- Add a local history view in the desktop UI; no credentials are stored.
 
-## 0.3.0 — AR9271 monitor-mode workflow foundation
+## dev0.4.0 — 802.11 protocol and radio analysis
+- Aggregate Beacon / Probe Response counts by observed channel.
+- Summarize available radiotap signal samples.
+- Show channel distribution and signal summaries in the capture UI.
+- Explicitly label channel counts as observations, not airtime utilization.
 
-- Record the user's real-device confirmation that AR9271 supports Monitor Mode.
-- Distinguish adapter inactive/disabled state from unsupported capability.
-- Keep AX200 managed WLAN capability separate from AR9271 monitor-mode capability.
-- Add TShark/Npcap capture-interface enumeration to identify the AR9271 capture interface after enabling it.
-- Extend doctor.bat to print capture interfaces when TShark is installed.
-- Add hardware-profile and capture-interface parser tests.
+## dev0.3.0 — Npcap/TShark compatibility preflight
+- Add read-only TShark version and capture-interface checks.
+- Add capture metadata verdicts: validated, partial, or inconclusive.
+- Treat zero-frame captures as inconclusive rather than proof of unsupported hardware.
+- Add a preflight action to the packet-analysis UI.
 
-## 0.2.0
+## dev0.2.0 — Windows WLAN and AP inventory
+- Parse and normalize AP records by BSSID, preserving multiple BSSIDs for the same SSID.
+- Deduplicate repeated BSSID rows within a scan and retain the strongest signal observation.
+- Maintain a session-scoped inventory with first/last seen timestamps and scan counts.
+- Avoid accumulating anonymous no-BSSID rows across scans.
+- Add band and inventory metadata to the discovery table and CSV export.
+- Report WLAN AutoConfig and missing managed WLAN interface conditions explicitly.
+- Keep managed WLAN discovery separate from AR9271 Monitor Mode / Npcap capture.
 
-- Add adapter inventory, defensive hardware capability assessment, CSV export, and single-task UI guard.
-
-## dev0.2.0 — Windows WLAN discovery and AP inventory (development)
-
-- Rebase this development line on the complete main v0.4.0 source baseline.
-- Normalize BSSID values and preserve multiple AP radios advertising the same SSID.
-- Deduplicate duplicate BSSID rows per scan, retaining the strongest signal observation.
-- Add a session-scoped AP inventory keyed by BSSID with first/last seen and scan counts.
-- Expand the discovery table and CSV export with band and inventory metadata.
-- Add parser and inventory regression tests.
-- Windows 10 WLAN hardware validation remains pending on the target machine.
+## 0.4.0 baseline
+- Add bounded-duration passive capture through TShark/Npcap with an explicit Monitor Mode request.
+- Add interface selection and capture-duration controls.
+- Save raw captures as PCAP/PCAPNG and summarize Beacon / Probe Response metadata.
+- Capture is receive-only; no injection, deauthentication, channel hopping, or credential collection.
