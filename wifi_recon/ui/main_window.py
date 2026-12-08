@@ -307,15 +307,18 @@ class MainWindow(QMainWindow):
             self._error(f"导出失败：{exc}")
 
     def _show_scan(self, result):
-        rows, _raw = result
-        current_count = len(rows)
-        rows = self.ap_inventory.merge_scan(rows)
-        self.scan_rows = rows
+        current_rows, _raw = result
+        current_count = len(current_rows)
+        history_warning = ""
         if self.history_store:
             try:
-                self.last_history_session = self.history_store.record_scan(rows)
+                # Persist only this scan's observations. The session inventory
+                # also contains older APs that were not necessarily seen again.
+                self.last_history_session = self.history_store.record_scan(current_rows)
             except Exception as exc:
-                self.statusBar().showMessage(f"扫描完成，但历史记录写入失败：{exc}")
+                history_warning = f" · 历史库写入失败：{exc}"
+        rows = self.ap_inventory.merge_scan(current_rows)
+        self.scan_rows = rows
         self.table.setRowCount(len(rows))
         audit_lines = []
         for i, n in enumerate(rows):
@@ -328,7 +331,7 @@ class MainWindow(QMainWindow):
                 self.table.setItem(i, j, QTableWidgetItem(str(value)))
             audit_lines.append(f'{n.get("ssid","")} | {n.get("bssid","")} | {a["level"]} · {a["label"]}\n  {a["advice"]}')
         self.audit.setPlainText("\n\n".join(audit_lines) or "没有发现可解析的网络。")
-        self.statusBar().showMessage(f"扫描完成 · 本次 {current_count} 个 AP · 会话累计 {len(rows)} 个 AP")
+        self.statusBar().showMessage(f"扫描完成 · 本次 {current_count} 个 AP · 会话累计 {len(rows)} 个 AP{history_warning}")
 
     def _show_diagnostics(self, d):
         assessment = d.get("hardware_assessment", {})
