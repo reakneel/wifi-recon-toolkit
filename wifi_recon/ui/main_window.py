@@ -245,6 +245,20 @@ class MainWindow(QMainWindow):
                     f"信号: {item['signal_dbm']} dBm | Beacon: {item['beacon_count']} | "
                     f"Probe Response: {item['probe_response_count']}"
                 )
+        radio = result.get("radio_summary", {})
+        if radio:
+            lines.extend(["", "=== 信道分布（观察到的 AP / 管理帧，不代表空口占用率）==="])
+            for item in radio.get("channel_distribution", []):
+                lines.append(
+                    f"信道 {item['channel']}：{item['ap_count']} 个 AP · "
+                    f"Beacon {item['beacon_count']} · Probe Response {item['probe_response_count']}"
+                )
+            signal = radio.get("signal_summary", {})
+            lines.extend(["", "=== 信号强度摘要 ===",
+                f"样本数：{signal.get('sample_count', 0)} · "
+                f"平均：{signal.get('average_dbm')} dBm · "
+                f"范围：{signal.get('minimum_dbm')} 至 {signal.get('maximum_dbm')} dBm",
+                radio.get("interpretation", "")])
         self.pcap.setPlainText("\n".join(lines))
         self.statusBar().showMessage(f"被动监听完成 · {result['frame_count']} 个管理帧")
 
