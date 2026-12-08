@@ -45,17 +45,24 @@ class HistoryStoreTests(unittest.TestCase):
     def test_geolocated_scan_can_be_exported(self):
         with tempfile.TemporaryDirectory() as directory:
             store = HistoryStore(Path(directory) / "history.sqlite3")
+            ap_rows = [{"ssid": "Survey", "bssid": "aa:bb:cc:dd:ee:ff", "channel_num": 1}]
+            session = store.record_scan(ap_rows)
+            bluetooth = [{"name": "Survey Mouse", "status": "OK", "device_id_suffix": "A1B2C3D4"}]
             store.record_geolocated_scan(
-                [{"ssid": "Survey", "bssid": "aa:bb:cc:dd:ee:ff", "channel_num": 1}],
+                ap_rows,
                 {"latitude": 35.6, "longitude": 139.7,
-                 "observed_at": "2026-12-09T00:00:00+00:00"},
-                [{"name": "Survey Mouse", "status": "OK", "device_id_suffix": "A1B2C3D4"}])
+                 "observed_at": "2026-12-09T00:00:00+00:00"}, bluetooth, session)
+            store.record_geolocated_scan(
+                ap_rows,
+                {"latitude": 35.7, "longitude": 139.8,
+                 "observed_at": "2026-12-09T00:01:00+00:00"}, bluetooth, session)
             rows = store.list_geo_observations()
             self.assertEqual(len(rows), 2)
             self.assertEqual(rows[0]["ssid"], "Survey")
-            self.assertEqual(rows[0]["longitude"], 139.7)
+            self.assertEqual(rows[0]["longitude"], 139.8)
             self.assertEqual(rows[1]["feature_type"], "bluetooth_device")
             self.assertEqual(rows[1]["device_name"], "Survey Mouse")
+            self.assertEqual(store.list_access_points()[0]["scan_count"], 1)
 
     def test_limits_are_validated(self):
         with tempfile.TemporaryDirectory() as directory:
