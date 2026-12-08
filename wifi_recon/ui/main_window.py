@@ -115,6 +115,13 @@ class MainWindow(QMainWindow):
             ["SSID", "BSSID", "频段", "信道", "认证", "加密", "首次发现", "扫描次数"])
         self.history_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         l.addWidget(self.history_table)
+        audit_history_button = QPushButton("查看历史审计发现")
+        audit_history_button.clicked.connect(self._refresh_audit_history)
+        l.addWidget(audit_history_button)
+        self.history_audit_output = QTextEdit()
+        self.history_audit_output.setReadOnly(True)
+        self.history_audit_output.setMaximumHeight(180)
+        l.addWidget(self.history_audit_output)
         w.setLayout(l)
         self.tabs.addTab(w, "历史数据库")
 
@@ -134,6 +141,21 @@ class MainWindow(QMainWindow):
             self.tabs.setCurrentWidget(self.history_table.parentWidget())
         except Exception as exc:
             QMessageBox.warning(self, "读取历史库失败", str(exc))
+
+    def _refresh_audit_history(self):
+        if not self.history_store:
+            QMessageBox.warning(self, "历史库不可用", self.history_store_error or "无法初始化本地历史数据库。")
+            return
+        try:
+            findings = self.history_store.list_findings()
+            lines = [f"历史审计发现：{len(findings)} 条"]
+            for item in findings:
+                lines.append(
+                    f"{item['severity']} | {item.get('bssid') or '未知 BSSID'} | "
+                    f"{item['label']} | {item['advice']} | {item['created_at']}")
+            self.history_audit_output.setPlainText("\\n".join(lines))
+        except Exception as exc:
+            QMessageBox.warning(self, "读取历史审计失败", str(exc))
 
     def _environment_map(self):
         w, l = QWidget(), QVBoxLayout()
