@@ -143,12 +143,18 @@ class AccessPointInventory:
 
     def merge_scan(self, rows: Iterable[dict], observed_at: str | None = None) -> list[dict]:
         timestamp = observed_at or datetime.now(timezone.utc).isoformat(timespec="seconds")
+        # Anonymous observations have no stable radio identity. Keep only the
+        # latest scan's anonymous rows instead of accumulating duplicates across
+        # scans or pretending that SSID alone uniquely identifies an AP.
+        self._anonymous = []
         for source in rows:
             row = dict(source)
             bssid = _normalise_bssid(row.get("bssid"))
             if not bssid:
                 row.setdefault("first_seen", timestamp)
                 row["last_seen"] = timestamp
+                row["scan_count"] = 1
+                row["identity_confidence"] = "unknown"
                 self._anonymous.append(row)
                 continue
             existing = self._records.get(bssid)
