@@ -1,6 +1,7 @@
 """Local SQLite history for authorized wireless inventory and defensive audits."""
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -82,6 +83,15 @@ class HistoryStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_findings_session
                     ON audit_findings(session_id);
+                CREATE TABLE IF NOT EXISTS geo_observations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL REFERENCES scan_sessions(id) ON DELETE CASCADE,
+                    observed_at TEXT NOT NULL,
+                    latitude REAL NOT NULL,
+                    longitude REAL NOT NULL,
+                    properties_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_geo_session ON geo_observations(session_id);
             """)
 
     def record_scan(self, rows: list[dict], source: str = "windows-wlan") -> str:
@@ -132,6 +142,51 @@ class HistoryStore:
                          finding["advice"], timestamp),
                     )
         return session_id
+
+    def record_geolocated_scan(self, rows: list[dict], gps_fix: dict) -> str:
+        """Explicitly associate the supplied AP scan with one imported GPS fix."""
+        latitude = float(gps_fix["latitude"])
+        longitude = float(gps_fix["longitude"])
+        if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+            raise ValueError("GPS 坐标超出有效范围。")
+        session_id = self.record_scan(rows, source="windows-wlan+user-associated-gps")
+        observed_at = str(gps_fix.get("observed_at") or datetime.now(timezone.utc).isoformat())
+        with self._connect() as db:
+            for row in rows:
+                properties = {
+                    "ssid": str(row.get("ssid") or ""),
+                    "bssid": str(row.get("bssid") or ""),
+                    "signal_pct": row.get("signal_pct"),
+                    "channel_num": row.get("channel_num"),
+                    "band": str(row.get("band") or "未知"),
+                    "authentication": str(row.get("authentication") or ""),
+                    "encryption": str(row.get("encryption") or ""),
+                    "gps_source": str(gps_fix.get("source") or "user-imported NMEA"),
+                }
+                db.execute(
+                    """INSERT INTO geo_observations
+                       (session_id, observed_at, latitude, longitude, properties_json)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (session_id, observed_at, latitude, longitude,
+                     json.dumps(properties, ensure_ascii=False)),
+                )
+        return session_id
+
+    def list_geo_observations(self, limit: int = 5000) -> list[dict]:
+        if not 1 <= int(limit) <= 20000:
+            raise ValueError("limit must be between 1 and 20000")
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT observed_at, latitude, longitude, properties_json
+                   FROM geo_observations ORDER BY id LIMIT ?""",
+                (int(limit),),
+            ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            properties = json.loads(item.pop("properties_json"))
+            result.append({**item, **properties})
+        return result
 
     def list_access_points(self, limit: int = 500) -> list[dict]:
         if not 1 <= int(limit) <= 5000:
