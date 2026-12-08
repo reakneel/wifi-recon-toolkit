@@ -108,13 +108,18 @@ def _check_wlan_service() -> None:
         raise RuntimeError("Windows WLAN AutoConfig（WlanSvc）未运行。请在 services.msc 中启动 WLAN AutoConfig 后重试。")
 
 
+def _has_managed_interface(output: str) -> bool:
+    """Recognise the interface-name field in English and Chinese netsh output."""
+    return bool(re.search(r"^\s*(?:Name|名称)\s*:", output, re.I | re.M))
+
+
 def scan_wifi() -> tuple[list[dict], str]:
     """Run a managed WLAN scan and return normalised AP rows plus raw output."""
     _check_wlan_service()
     interfaces = run_command(["netsh", "wlan", "show", "interfaces"], timeout=15)
     if interfaces.returncode != 0:
         raise RuntimeError(interfaces.stderr or interfaces.stdout or "无法读取 Windows WLAN 接口状态。")
-    if not re.search(r"^\s*Name\s*:", interfaces.stdout, re.I | re.M):
+    if not _has_managed_interface(interfaces.stdout):
         raise RuntimeError(
             "Windows WLAN API 当前没有可用的托管无线接口。请检查 WLAN AutoConfig、无线网卡驱动和设备启用状态。"
             "AR9271 若处于 Monitor Mode，通常应通过 Npcap/TShark 被动捕获路径使用，而不是 netsh WLAN 扫描。"

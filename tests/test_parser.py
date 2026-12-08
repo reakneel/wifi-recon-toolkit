@@ -61,5 +61,11 @@ class ParserTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "没有可用的托管无线接口"):
             scan_wifi()
 
+    def test_managed_interface_detection_supports_localized_netsh(self):
+        from wifi_recon.services.windows_wifi import _has_managed_interface
+        self.assertTrue(_has_managed_interface("Name : Wi-Fi"))
+        self.assertTrue(_has_managed_interface("名称 : Wi-Fi"))
+        self.assertFalse(_has_managed_interface("There is no wireless interface on the system."))
+
 if __name__ == "__main__":
     unittest.main()
