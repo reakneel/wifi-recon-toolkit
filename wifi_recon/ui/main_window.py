@@ -3,12 +3,16 @@ from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, Q
     QPushButton, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QFileDialog,
     QMessageBox, QHeaderView, QStatusBar, QComboBox, QSpinBox)
 import csv
+from pathlib import Path
 from wifi_recon.services.windows_wifi import scan_wifi, get_interfaces, AccessPointInventory
 from wifi_recon.services.diagnostics import collect_diagnostics
 from wifi_recon.services.pcap_review import (review_capture, list_capture_interfaces,
     capture_passive_80211)
 from wifi_recon.core.audit import classify_security
 from wifi_recon.services.history_store import HistoryStore
+from wifi_recon.services.bluetooth_inventory import enumerate_bluetooth_devices
+from wifi_recon.services.gps_nmea import parse_nmea_text
+from wifi_recon.services.geojson_export import dump_geojson
 
 class Worker(QObject):
     finished = Signal(object)
@@ -55,6 +59,7 @@ class MainWindow(QMainWindow):
         self._packet()
         self._diagnostics()
         self._history()
+        self._environment_map()
         self.setStatusBar(QStatusBar())
         self.statusBar().showMessage("就绪 · Windows WLAN API")
 
