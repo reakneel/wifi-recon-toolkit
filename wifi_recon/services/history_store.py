@@ -143,15 +143,24 @@ class HistoryStore:
                     )
         return session_id
 
-    def record_geolocated_scan(self, rows: list[dict], gps_fix: dict, bluetooth_devices: list[dict] | None = None) -> str:
+    def record_geolocated_scan(self, rows: list[dict], gps_fix: dict, bluetooth_devices: list[dict] | None = None, session_id: str | None = None) -> str:
         """Explicitly associate the supplied AP scan with one imported GPS fix."""
         latitude = float(gps_fix["latitude"])
         longitude = float(gps_fix["longitude"])
         if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
             raise ValueError("GPS 坐标超出有效范围。")
-        session_id = self.record_scan(rows, source="windows-wlan+user-associated-gps")
+        if session_id is None:
+            session_id = self.record_scan(rows, source="windows-wlan+user-associated-gps")
+        else:
+            with self._connect() as db:
+                exists = db.execute("SELECT 1 FROM scan_sessions WHERE id = ?", (session_id,)).fetchone()
+                if not exists:
+                    raise ValueError("指定的扫描会话不存在，无法关联 GPS。")
         observed_at = str(gps_fix.get("observed_at") or datetime.now(timezone.utc).isoformat())
         with self._connect() as db:
+            # Re-association replaces the previous coordinates for this scan
+            # instead of duplicating GeoJSON points or AP scan counts.
+            db.execute("DELETE FROM geo_observations WHERE session_id = ?", (session_id,))
             for row in rows:
                 properties = {
                     "feature_type": "wifi_ap",
