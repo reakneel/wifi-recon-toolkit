@@ -153,7 +153,7 @@ class MainWindow(QMainWindow):
                 lines.append(
                     f"{item['severity']} | {item.get('bssid') or '未知 BSSID'} | "
                     f"{item['label']} | {item['advice']} | {item['created_at']}")
-            self.history_audit_output.setPlainText("\\n".join(lines))
+            self.history_audit_output.setPlainText("\n".join(lines))
         except Exception as exc:
             QMessageBox.warning(self, "读取历史审计失败", str(exc))
 
