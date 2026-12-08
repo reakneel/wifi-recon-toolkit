@@ -29,6 +29,17 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(rows[0]["first_seen"], "2026-12-09T01:00:00+00:00")
         self.assertEqual(rows[0]["last_seen"], "2026-12-09T01:05:00+00:00")
 
+    def test_anonymous_rows_are_replaced_on_next_scan(self):
+        inventory = AccessPointInventory()
+        first = inventory.merge_scan(
+            [{"ssid": "Hidden-ish", "bssid": None}], "2026-12-09T01:00:00+00:00")
+        self.assertEqual(len(first), 1)
+        self.assertEqual(first[0]["identity_confidence"], "unknown")
+        second = inventory.merge_scan(
+            [{"ssid": "Another", "bssid": None}], "2026-12-09T01:05:00+00:00")
+        self.assertEqual(len(second), 1)
+        self.assertEqual(second[0]["ssid"], "Another")
+
     def test_inventory_keeps_distinct_bssids(self):
         inventory = AccessPointInventory()
         rows = inventory.merge_scan([
