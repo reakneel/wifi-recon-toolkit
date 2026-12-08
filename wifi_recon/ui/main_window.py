@@ -13,7 +13,7 @@ from wifi_recon.services.history_store import HistoryStore
 from wifi_recon.services.bluetooth_inventory import enumerate_bluetooth_devices
 from wifi_recon.services.gps_nmea import parse_nmea_text
 from wifi_recon.services.geojson_export import dump_geojson
-from wifi_recon.services.capture_validation import inspect_capture_stack
+from wifi_recon.services.capture_validation import inspect_capture_stack, evaluate_capture_metadata
 
 class Worker(QObject):
     finished = Signal(object)
@@ -388,7 +388,10 @@ class MainWindow(QMainWindow):
         self._async(lambda: capture_passive_80211(int(interface_id), path, duration), self._show_passive_capture)
 
     def _show_passive_capture(self, result):
-        lines = [f"被动管理帧数量：{result['frame_count']}", result.get("message", "")]
+        verdict = evaluate_capture_metadata(result)
+        lines = [f"被动管理帧数量：{result['frame_count']}",
+                 f"捕获验证判定：{verdict['status']} · {verdict['detail']}",
+                 result.get("message", "")]
         if result.get("networks"):
             lines.extend(["", "发现的无线网络（Beacon / Probe Response）："])
             for item in result["networks"]:
