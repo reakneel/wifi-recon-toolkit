@@ -133,6 +133,97 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.warning(self, "读取历史库失败", str(exc))
 
+    def _environment_map(self):
+        w, l = QWidget(), QVBoxLayout()
+        controls = QHBoxLayout()
+        bluetooth = QPushButton("枚举 Windows 蓝牙设备")
+        bluetooth.clicked.connect(lambda: self._async(enumerate_bluetooth_devices, self._show_bluetooth))
+        gps_import = QPushButton("导入 GPS NMEA 日志")
+        gps_import.clicked.connect(self._import_gps_log)
+        mark = QPushButton("将当前 AP 扫描关联到 GPS")
+        mark.clicked.connect(self._record_geo_scan)
+        export = QPushButton("导出 GeoJSON")
+        export.clicked.connect(self._export_geojson)
+        controls.addWidget(bluetooth)
+        controls.addWidget(gps_import)
+        controls.addWidget(mark)
+        controls.addWidget(export)
+        l.addLayout(controls)
+        l.addWidget(QLabel("蓝牙读取 Windows 已枚举设备；GPS 仅解析主动导入的 NMEA 日志。数据保存在本机。"))
+        self.environment_output = QTextEdit()
+        self.environment_output.setReadOnly(True)
+        self.environment_output.setPlaceholderText("蓝牙设备、GPS 定位记录和无线环境测绘结果显示在这里。")
+        l.addWidget(self.environment_output)
+        w.setLayout(l)
+        self.tabs.addTab(w, "无线环境测绘")
+        self.bluetooth_rows = []
+        self.gps_fixes = []
+
+    def _show_bluetooth(self, devices):
+        self.bluetooth_rows = devices
+        lines = [f"Windows 已枚举蓝牙设备：{len(devices)} 个"]
+        for item in devices:
+            lines.append(f"{item['name']} | {item['status']} | ID 尾码：{item['device_id_suffix']}")
+        lines.append("说明：这是 Windows PnP 已知/已配对设备清单，不代表主动 BLE 广播扫描结果。")
+        self.environment_output.setPlainText("\n".join(lines))
+
+    def _import_gps_log(self):
+        path, _ = QFileDialog.getOpenFileName(self, "导入 NMEA GPS 日志", "", "NMEA / Text (*.nmea *.log *.txt);;All files (*.*)")
+        if not path:
+            return
+        try:
+            content = Path(path).read_text(encoding="utf-8", errors="replace")
+            fixes = parse_nmea_text(content)
+            if not fixes:
+                QMessageBox.information(self, "未发现有效定位", "文件中没有可用的 RMC 定位记录。请检查 NMEA 格式和定位状态。")
+                return
+            self.gps_fixes = fixes
+            latest = fixes[-1]
+            self.environment_output.setPlainText(
+                f"GPS 日志导入成功：{len(fixes)} 个有效定位点\n"
+                f"最新时间（UTC）：{latest['observed_at']}\n"
+                f"纬度：{latest['latitude']}\n经度：{latest['longitude']}\n"
+                "点击“将当前 AP 扫描关联到 GPS”可将当前扫描结果与最新定位点建立本地关联。")
+        except OSError as exc:
+            QMessageBox.warning(self, "读取 GPS 日志失败", str(exc))
+
+    def _record_geo_scan(self):
+        if not self.scan_rows:
+            QMessageBox.information(self, "没有扫描数据", "请先完成一次 Wi-Fi 扫描。")
+            return
+        if not self.gps_fixes:
+            QMessageBox.information(self, "没有 GPS 数据", "请先导入 GPS NMEA 日志。")
+            return
+        if not self.history_store:
+            QMessageBox.warning(self, "历史库不可用", self.history_store_error or "无法初始化本地历史数据库。")
+            return
+        fix = self.gps_fixes[-1]
+        answer = QMessageBox.question(
+            self, "确认位置关联",
+            f"将 {len(self.scan_rows)} 条 AP 观测关联到以下 GPS 坐标？\n"
+            f"{fix['latitude']}, {fix['longitude']}\n时间：{fix['observed_at']}（UTC）")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            session = self.history_store.record_geolocated_scan(self.scan_rows, fix)
+            self.environment_output.append(f"\n已保存测绘记录：{session} · {len(self.scan_rows)} 条 AP 观测")
+        except Exception as exc:
+            QMessageBox.warning(self, "保存测绘记录失败", str(exc))
+
+    def _export_geojson(self):
+        if not self.history_store:
+            QMessageBox.warning(self, "历史库不可用", self.history_store_error or "无法初始化本地历史数据库。")
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "导出无线环境 GeoJSON", "wireless-survey.geojson", "GeoJSON (*.geojson *.json)")
+        if not path:
+            return
+        try:
+            observations = self.history_store.list_geo_observations()
+            Path(path).write_text(dump_geojson(observations), encoding="utf-8")
+            self.statusBar().showMessage(f"已导出 {len(observations)} 条 GeoJSON 测绘记录")
+        except Exception as exc:
+            QMessageBox.warning(self, "导出 GeoJSON 失败", str(exc))
+
     def _packet(self):
         w, l = QWidget(), QVBoxLayout()
         controls = QHBoxLayout()
