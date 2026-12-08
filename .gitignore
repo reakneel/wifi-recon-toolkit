@@ -12,3 +12,8 @@ dist/
 *.pcap
 *.pcapng
 captures/
+*.sqlite3
+*.db
+*.geojson
+*.nmea
+.wifi-recon-toolkit/
