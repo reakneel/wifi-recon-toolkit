@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 
 from wifi_recon.core.commands import run_command
+from wifi_recon.services.radio_analysis import build_radio_summary
 
 
 def _tshark_path() -> str:
@@ -114,4 +115,5 @@ def summarize_80211_capture(path: str):
         )
     else:
         parsed["message"] = "已解析被动管理帧；结果仅反映本次监听时长和当前信道可见的广播信息。"
+    parsed["radio_summary"] = build_radio_summary(parsed["networks"])
     return parsed
