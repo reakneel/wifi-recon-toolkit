@@ -8,6 +8,7 @@ from wifi_recon.services.diagnostics import collect_diagnostics
 from wifi_recon.services.pcap_review import (review_capture, list_capture_interfaces,
     capture_passive_80211)
 from wifi_recon.core.audit import classify_security
+from wifi_recon.services.history_store import HistoryStore
 
 class Worker(QObject):
     finished = Signal(object)
@@ -27,6 +28,12 @@ class MainWindow(QMainWindow):
         self._busy = False
         self.scan_rows = []
         self.ap_inventory = AccessPointInventory()
+        try:
+            self.history_store = HistoryStore()
+            self.history_store_error = ""
+        except Exception as exc:
+            self.history_store = None
+            self.history_store_error = str(exc)
         self.setWindowTitle("WiFi Recon Toolkit · Windows")
         self.resize(1180, 760)
         self.setStyleSheet("""
@@ -47,6 +54,7 @@ class MainWindow(QMainWindow):
         self._audit()
         self._packet()
         self._diagnostics()
+        self._history()
         self.setStatusBar(QStatusBar())
         self.statusBar().showMessage("就绪 · Windows WLAN API")
 
@@ -74,7 +82,9 @@ class MainWindow(QMainWindow):
         interfaces.clicked.connect(lambda: self._async(get_interfaces, self.diag.setPlainText))
         export = QPushButton("导出扫描 CSV")
         export.clicked.connect(self._export_scan)
-        row.addWidget(scan); row.addWidget(interfaces); row.addWidget(export); row.addStretch()
+        history = QPushButton("历史记录")
+        history.clicked.connect(self._refresh_history)
+        row.addWidget(scan); row.addWidget(interfaces); row.addWidget(export); row.addWidget(history); row.addStretch()
         l.addLayout(row)
         self.table = QTableWidget(0, 10)
         self.table.setHorizontalHeaderLabels(["SSID","BSSID","信号","信道","频段","扫描次数","认证","加密","风险","建议"])
@@ -89,6 +99,34 @@ class MainWindow(QMainWindow):
         self.audit = QTextEdit(); self.audit.setReadOnly(True)
         l.addWidget(self.audit); w.setLayout(l)
         self.tabs.addTab(w, "安全审计")
+
+    def _history(self):
+        w, l = QWidget(), QVBoxLayout()
+        l.addWidget(QLabel("本地 SQLite 历史库：保存 AP 观测、首次/最近发现时间和防御性审计结果；不保存 Wi-Fi 密码或凭据。"))
+        self.history_table = QTableWidget(0, 8)
+        self.history_table.setHorizontalHeaderLabels(
+            ["SSID", "BSSID", "频段", "信道", "认证", "加密", "首次发现", "扫描次数"])
+        self.history_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        l.addWidget(self.history_table)
+        w.setLayout(l)
+        self.tabs.addTab(w, "历史数据库")
+
+    def _refresh_history(self):
+        if not self.history_store:
+            QMessageBox.warning(self, "历史库不可用", self.history_store_error or "无法初始化本地历史数据库。")
+            return
+        try:
+            rows = self.history_store.list_access_points()
+            self.history_table.setRowCount(len(rows))
+            fields = ["ssid", "bssid", "band", "channel_num", "authentication",
+                      "encryption", "first_seen", "scan_count"]
+            for i, row in enumerate(rows):
+                for j, field in enumerate(fields):
+                    self.history_table.setItem(i, j, QTableWidgetItem(str(row.get(field) or "")))
+            self.statusBar().showMessage(f"历史数据库 · {len(rows)} 个 AP")
+            self.tabs.setCurrentWidget(self.history_table.parentWidget())
+        except Exception as exc:
+            QMessageBox.warning(self, "读取历史库失败", str(exc))
 
     def _packet(self):
         w, l = QWidget(), QVBoxLayout()
@@ -174,6 +212,11 @@ class MainWindow(QMainWindow):
         current_count = len(rows)
         rows = self.ap_inventory.merge_scan(rows)
         self.scan_rows = rows
+        if self.history_store:
+            try:
+                self.last_history_session = self.history_store.record_scan(rows)
+            except Exception as exc:
+                self.statusBar().showMessage(f"扫描完成，但历史记录写入失败：{exc}")
         self.table.setRowCount(len(rows))
         audit_lines = []
         for i, n in enumerate(rows):
