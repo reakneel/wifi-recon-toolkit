@@ -48,11 +48,14 @@ class HistoryStoreTests(unittest.TestCase):
             store.record_geolocated_scan(
                 [{"ssid": "Survey", "bssid": "aa:bb:cc:dd:ee:ff", "channel_num": 1}],
                 {"latitude": 35.6, "longitude": 139.7,
-                 "observed_at": "2026-12-09T00:00:00+00:00"})
+                 "observed_at": "2026-12-09T00:00:00+00:00"},
+                [{"name": "Survey Mouse", "status": "OK", "device_id_suffix": "A1B2C3D4"}])
             rows = store.list_geo_observations()
-            self.assertEqual(len(rows), 1)
+            self.assertEqual(len(rows), 2)
             self.assertEqual(rows[0]["ssid"], "Survey")
             self.assertEqual(rows[0]["longitude"], 139.7)
+            self.assertEqual(rows[1]["feature_type"], "bluetooth_device")
+            self.assertEqual(rows[1]["device_name"], "Survey Mouse")
 
     def test_limits_are_validated(self):
         with tempfile.TemporaryDirectory() as directory:
