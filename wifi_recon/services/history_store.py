@@ -143,7 +143,7 @@ class HistoryStore:
                     )
         return session_id
 
-    def record_geolocated_scan(self, rows: list[dict], gps_fix: dict) -> str:
+    def record_geolocated_scan(self, rows: list[dict], gps_fix: dict, bluetooth_devices: list[dict] | None = None) -> str:
         """Explicitly associate the supplied AP scan with one imported GPS fix."""
         latitude = float(gps_fix["latitude"])
         longitude = float(gps_fix["longitude"])
@@ -154,6 +154,7 @@ class HistoryStore:
         with self._connect() as db:
             for row in rows:
                 properties = {
+                    "feature_type": "wifi_ap",
                     "ssid": str(row.get("ssid") or ""),
                     "bssid": str(row.get("bssid") or ""),
                     "signal_pct": row.get("signal_pct"),
@@ -161,6 +162,21 @@ class HistoryStore:
                     "band": str(row.get("band") or "未知"),
                     "authentication": str(row.get("authentication") or ""),
                     "encryption": str(row.get("encryption") or ""),
+                    "gps_source": str(gps_fix.get("source") or "user-imported NMEA"),
+                }
+                db.execute(
+                    """INSERT INTO geo_observations
+                       (session_id, observed_at, latitude, longitude, properties_json)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (session_id, observed_at, latitude, longitude,
+                     json.dumps(properties, ensure_ascii=False)),
+                )
+            for device in bluetooth_devices or []:
+                properties = {
+                    "feature_type": "bluetooth_device",
+                    "device_name": str(device.get("name") or ""),
+                    "status": str(device.get("status") or "Unknown"),
+                    "device_id_suffix": str(device.get("device_id_suffix") or ""),
                     "gps_source": str(gps_fix.get("source") or "user-imported NMEA"),
                 }
                 db.execute(
