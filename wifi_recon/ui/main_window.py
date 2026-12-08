@@ -13,6 +13,7 @@ from wifi_recon.services.history_store import HistoryStore
 from wifi_recon.services.bluetooth_inventory import enumerate_bluetooth_devices
 from wifi_recon.services.gps_nmea import parse_nmea_text
 from wifi_recon.services.geojson_export import dump_geojson
+from wifi_recon.services.capture_validation import inspect_capture_stack
 
 class Worker(QObject):
     finished = Signal(object)
@@ -231,6 +232,8 @@ class MainWindow(QMainWindow):
         btn.clicked.connect(self._open_capture)
         enum_btn = QPushButton("枚举 Npcap 抓包接口")
         enum_btn.clicked.connect(lambda: self._async(list_capture_interfaces, self._show_capture_interfaces))
+        preflight_btn = QPushButton("检查 Npcap/TShark 环境")
+        preflight_btn.clicked.connect(lambda: self._async(inspect_capture_stack, self._show_capture_preflight))
         self.capture_interface_combo = QComboBox()
         self.capture_interface_combo.setMinimumWidth(360)
         self.capture_duration = QSpinBox()
@@ -239,7 +242,7 @@ class MainWindow(QMainWindow):
         self.capture_duration.setSuffix(" 秒")
         self.capture_start_btn = QPushButton("开始被动监听")
         self.capture_start_btn.clicked.connect(self._start_passive_capture)
-        controls.addWidget(btn); controls.addWidget(enum_btn); controls.addStretch()
+        controls.addWidget(btn); controls.addWidget(enum_btn); controls.addWidget(preflight_btn); controls.addStretch()
         l.addLayout(controls)
         capture_row = QHBoxLayout()
         capture_row.addWidget(QLabel("监听接口")); capture_row.addWidget(self.capture_interface_combo)
@@ -342,6 +345,16 @@ class MainWindow(QMainWindow):
                  "", "=== WLAN 能力 ===", d["wireless_capabilities"], "", "=== WLAN 接口 ===", d["interfaces"]]
         self.diag.setPlainText("\n".join(lines))
         self.statusBar().showMessage("硬件诊断完成")
+
+    def _show_capture_preflight(self, report):
+        lines = [f"抓包环境状态：{report['status']}",
+                 f"TShark：{report.get('tshark') or '未找到'}",
+                 f"版本：{report.get('version') or '未知'}"]
+        for check in report.get("checks", []):
+            lines.append(f"- {check['name']}：{check['status']} · {check['detail']}")
+        lines.extend(["", "=== 限制与下一步 ===", *report.get("limitations", [])])
+        self.capture_interfaces.setPlainText("\n".join(lines))
+        self.statusBar().showMessage(f"Npcap/TShark 预检完成 · {report['status']}")
 
     def _show_capture_interfaces(self, interfaces):
         self.capture_interface_combo.clear()
