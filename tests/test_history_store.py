@@ -42,6 +42,18 @@ class HistoryStoreTests(unittest.TestCase):
             store.record_scan([{"ssid": "Hidden", "bssid": None}])
             self.assertEqual(store.list_access_points(), [])
 
+    def test_geolocated_scan_can_be_exported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = HistoryStore(Path(directory) / "history.sqlite3")
+            store.record_geolocated_scan(
+                [{"ssid": "Survey", "bssid": "aa:bb:cc:dd:ee:ff", "channel_num": 1}],
+                {"latitude": 35.6, "longitude": 139.7,
+                 "observed_at": "2026-12-09T00:00:00+00:00"})
+            rows = store.list_geo_observations()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["ssid"], "Survey")
+            self.assertEqual(rows[0]["longitude"], 139.7)
+
     def test_limits_are_validated(self):
         with tempfile.TemporaryDirectory() as directory:
             store = HistoryStore(Path(directory) / "history.sqlite3")
