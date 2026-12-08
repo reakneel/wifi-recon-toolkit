@@ -432,17 +432,26 @@ class MainWindow(QMainWindow):
         radio = result.get("radio_summary", {})
         if radio:
             lines.extend(["", "=== 信道分布（观察到的 AP / 管理帧，不代表空口占用率）==="])
-            for item in radio.get("channel_distribution", []):
+            channel_rows = radio.get("channel_distribution", [])
+            max_aps = max((item["ap_count"] for item in channel_rows), default=1) or 1
+            for item in channel_rows:
+                bar = "█" * max(1, round(item["ap_count"] / max_aps * 20))
                 lines.append(
-                    f"信道 {item['channel']}：{item['ap_count']} 个 AP · "
+                    f"信道 {item['channel']} {bar} {item['ap_count']} 个 AP · "
                     f"Beacon {item['beacon_count']} · Probe Response {item['probe_response_count']}"
                 )
             signal = radio.get("signal_summary", {})
+            average = signal.get("average_dbm")
+            if average is not None:
+                meter = "▰" * max(0, min(20, round((average + 100) / 70 * 20)))
+                signal_visual = f"平均 RSSI：{average} dBm {meter}（相对刻度，仅作观测参考）"
+            else:
+                signal_visual = "无可用 radiotap 信号样本"
             lines.extend(["", "=== 信号强度摘要 ===",
                 f"样本数：{signal.get('sample_count', 0)} · "
-                f"平均：{signal.get('average_dbm')} dBm · "
+                f"平均：{average} dBm · "
                 f"范围：{signal.get('minimum_dbm')} 至 {signal.get('maximum_dbm')} dBm",
-                radio.get("interpretation", "")])
+                signal_visual, radio.get("interpretation", "")])
         self.pcap.setPlainText("\n".join(lines))
         self.statusBar().showMessage(f"被动监听完成 · {result['frame_count']} 个管理帧")
 
