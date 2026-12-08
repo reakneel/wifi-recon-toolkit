@@ -1,8 +1,20 @@
-# WiFi Recon Toolkit — Windows MVP 0.4
+# WiFi Recon Toolkit — dev0.2.0 (based on main v0.4.0)
 
 Windows-native desktop workstation for authorized wireless inventory, defensive configuration review, and passive/offline packet analysis.
 
-## 0.4 changes
+## Development branch status
+
+This branch is the dev0.2.0 development line, rebased onto the complete main v0.4.0 source baseline. The main branch remains the v0.4.0 baseline until this phase passes review and acceptance. The 0.2.0 label is the development milestone identifier, not a claim that the v0.4.0 baseline has been downgraded.
+
+## dev0.2.0 changes
+- Parse and normalize AP records by BSSID, preserving multiple BSSIDs for the same SSID.
+- Deduplicate repeated BSSIDs within a scan and retain the strongest observed signal.
+- Maintain a session-scoped AP inventory with first/last seen timestamps and scan counts.
+- Show frequency-band and scan-count columns and include inventory metadata in CSV exports.
+- Report WLAN AutoConfig and missing managed WLAN interface conditions explicitly.
+- Keep managed WLAN discovery separate from AR9271 Monitor Mode / Npcap capture.
+
+## 0.4 baseline capabilities
 - Add bounded-duration passive Monitor Mode capture through TShark/Npcap.
 - Select a capture interface, save PCAP/PCAPNG, and summarize Beacon / Probe Response metadata (SSID, BSSID, channel, signal where available).
 - Capture is receive-only; no injection, deauthentication, channel hopping, or credential collection.

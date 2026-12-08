@@ -3,7 +3,7 @@ from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, Q
     QPushButton, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QFileDialog,
     QMessageBox, QHeaderView, QStatusBar, QComboBox, QSpinBox)
 import csv
-from wifi_recon.services.windows_wifi import scan_wifi, get_interfaces
+from wifi_recon.services.windows_wifi import scan_wifi, get_interfaces, AccessPointInventory
 from wifi_recon.services.diagnostics import collect_diagnostics
 from wifi_recon.services.pcap_review import (review_capture, list_capture_interfaces,
     capture_passive_80211)
@@ -26,6 +26,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self._busy = False
         self.scan_rows = []
+        self.ap_inventory = AccessPointInventory()
         self.setWindowTitle("WiFi Recon Toolkit · Windows")
         self.resize(1180, 760)
         self.setStyleSheet("""
@@ -75,8 +76,8 @@ class MainWindow(QMainWindow):
         export.clicked.connect(self._export_scan)
         row.addWidget(scan); row.addWidget(interfaces); row.addWidget(export); row.addStretch()
         l.addLayout(row)
-        self.table = QTableWidget(0, 8)
-        self.table.setHorizontalHeaderLabels(["SSID","BSSID","信号","信道","认证","加密","风险","建议"])
+        self.table = QTableWidget(0, 10)
+        self.table.setHorizontalHeaderLabels(["SSID","BSSID","信号","信道","频段","扫描次数","认证","加密","风险","建议"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         l.addWidget(self.table)
         w.setLayout(l)
@@ -158,7 +159,7 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getSaveFileName(self, "导出扫描结果", "wifi-scan.csv", "CSV (*.csv)")
         if not path:
             return
-        fields = ["ssid", "bssid", "signal", "channel", "authentication", "encryption", "radio"]
+        fields = ["ssid", "bssid", "signal", "signal_pct", "channel", "channel_num", "band", "authentication", "encryption", "radio", "first_seen", "last_seen", "scan_count"]
         try:
             with open(path, "w", newline="", encoding="utf-8-sig") as handle:
                 writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
@@ -170,19 +171,22 @@ class MainWindow(QMainWindow):
 
     def _show_scan(self, result):
         rows, _raw = result
+        current_count = len(rows)
+        rows = self.ap_inventory.merge_scan(rows)
         self.scan_rows = rows
         self.table.setRowCount(len(rows))
         audit_lines = []
         for i, n in enumerate(rows):
             a = classify_security(n.get("authentication", ""), n.get("encryption", ""))
             vals = [n.get("ssid",""), n.get("bssid",""), n.get("signal",""),
-                    n.get("channel",""), n.get("authentication",""), n.get("encryption",""),
+                    n.get("channel",""), n.get("band","未知"), n.get("scan_count", 1),
+                    n.get("authentication",""), n.get("encryption",""),
                     a["level"], a["advice"]]
             for j, value in enumerate(vals):
                 self.table.setItem(i, j, QTableWidgetItem(str(value)))
             audit_lines.append(f'{n.get("ssid","")} | {n.get("bssid","")} | {a["level"]} · {a["label"]}\n  {a["advice"]}')
         self.audit.setPlainText("\n\n".join(audit_lines) or "没有发现可解析的网络。")
-        self.statusBar().showMessage(f"扫描完成 · {len(rows)} 条记录")
+        self.statusBar().showMessage(f"扫描完成 · 本次 {current_count} 个 AP · 会话累计 {len(rows)} 个 AP")
 
     def _show_diagnostics(self, d):
         assessment = d.get("hardware_assessment", {})
