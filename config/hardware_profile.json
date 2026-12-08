@@ -1,0 +1,7 @@
+{
+  "ar9271": {
+    "monitor_mode_confirmed": true,
+    "confirmation_source": "user_report",
+    "confirmation_note": "用户已在实际设备上验证 AR9271 支持 Monitor Mode。当前 Windows 诊断显示 Not Present，是因为用户说明该适配器尚未启用；此状态不作为能力否定证据。"
+  }
+}
