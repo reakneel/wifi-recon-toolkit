@@ -57,6 +57,14 @@ def collect_diagnostics() -> dict:
         os.path.join(root, "System32", "Npcap", "WlanHelper.exe"),
     ]
     existing = [path for path in npcap_paths if os.path.exists(path)]
+    if npcap_dot11_support is False:
+        notes.append("Npcap Dot11Support=0：未启用 raw 802.11 / Monitor Mode 安装选项。")
+    elif npcap_dot11_support is None:
+        notes.append("无法读取 Npcap Dot11Support 注册表值；Monitor Mode 安装能力未验证。")
+    if npcap_service.returncode != 0 or "RUNNING" not in npcap_service.stdout.upper():
+        notes.append("Npcap 服务 npcap 未处于 RUNNING 状态。")
+    if "npcap version" not in tshark_version.casefold():
+        notes.append("TShark 未确认加载 Npcap runtime；不能声明 raw 802.11 可用。")
     try:
         tshark_path = _tshark_path()
     except RuntimeError:
