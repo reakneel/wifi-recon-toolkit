@@ -389,6 +389,11 @@ def scan_monitor_adapter(
                     ):
                         current[field] = row.get(field)
                 current["channel"] = row["channel"]
+                if row.get("observed_at") and (
+                    not current.get("observed_at") or row["observed_at"] > current["observed_at"]
+                ):
+                    current["observed_at"] = row["observed_at"]
+                current["scan_freshness"] = "current-scan"
 
     if scanned_channels == 0:
         raise RuntimeError("所有请求的 2.4 GHz 信道都无法设置；请检查 AR9271 驱动、监管域和 Monitor Mode。")
