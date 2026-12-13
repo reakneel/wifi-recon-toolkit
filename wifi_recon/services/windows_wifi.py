@@ -252,7 +252,7 @@ def scan_wifi(
             )
         if progress_callback:
             progress_callback(f"正在通过 Windows WLAN API 扫描 {managed.get('name') or managed.get('guid')}……")
-        result = _scan_managed(adapter, managed)
+        result = _scan_managed(adapter, managed, progress_callback) if progress_callback else _scan_managed(adapter, managed)
         if progress_callback:
             progress_callback(f"Windows WLAN 扫描完成：本轮识别 {len(result[0])} 个 BSSID。")
         return result
@@ -267,7 +267,7 @@ def scan_wifi(
         if progress_callback:
             progress_callback(f"正在通过 Windows WLAN API 扫描 {managed.get('name') or managed.get('guid')}……")
         try:
-            result = _scan_managed(adapter, managed)
+            result = _scan_managed(adapter, managed, progress_callback) if progress_callback else _scan_managed(adapter, managed)
         except Exception as managed_error:
             if not _monitor_mode_supported(adapter):
                 raise
