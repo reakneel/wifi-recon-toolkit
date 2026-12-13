@@ -62,11 +62,11 @@ def parse_capture_interfaces(text: str) -> list[dict]:
     """Parse TShark -D while preserving the stable NPF GUID."""
     interfaces = []
     for line in text.splitlines():
-        match = re.match(r"^\\s*(\\d+)\\.\\s+(.+?)\\s*$", line)
+        match = re.match(r"^\s*(\\d+)\\.\\s+(.+?)\\s*$", line)
         if not match:
             continue
         name = match.group(2)
-        guid_match = re.search(r"NPF_\\{?([0-9a-fA-F-]{36})\\}?", name, re.I)
+        guid_match = re.search(r"NPF_\{?([0-9a-fA-F-]{36})\}?", name, re.I)
         interfaces.append({
             "id": int(match.group(1)),
             "name": name,
@@ -115,7 +115,7 @@ def parse_80211_rows(text: str) -> dict:
     records: dict[tuple[str, str], dict] = {}
     frame_count = 0
     for line in text.splitlines():
-        fields = line.split("\\t")
+        fields = line.split("\t")
         fields += [""] * (6 - len(fields))
         subtype, ssid, bssid, channel, signal, frequency = fields[:6]
         try:
@@ -245,4 +245,4 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 14), dwell_seconds: fl
     log.append(f"扫描结束：发现 {len(rows)} 个唯一 BSSID。")
     if not rows:
         log.append("本次没有接收到 Beacon/Probe Response。此结果是 0 AP 观测，不会伪造网络；请检查信道、驱动和 Npcap raw 802.11。")
-    return rows, "\\n".join(log)
+    return rows, "\n".join(log)
