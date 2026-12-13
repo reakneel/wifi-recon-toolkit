@@ -215,7 +215,12 @@ def parse_80211_rows(text: str) -> dict:
                               "5 GHz/6 GHz" if channel.isdigit() else "未知")
         if frequency:
             record["frequency_mhz"] = frequency
-        if security.get("security_ie_present") and not record.get("security_ie_present"):
+        current_security_incomplete = "AKM unknown" in str(record.get("authentication", ""))
+        incoming_security_complete = "AKM unknown" not in str(security.get("authentication", ""))
+        if security.get("security_ie_present") and (
+            not record.get("security_ie_present")
+            or (current_security_incomplete and incoming_security_complete)
+        ):
             record.update(security)
         try:
             signal_value = int(signal)
