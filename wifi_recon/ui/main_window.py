@@ -28,14 +28,17 @@ from wifi_recon.services.windows_wifi import AccessPointInventory, scan_wifi
 class Worker(QObject):
     finished = Signal(object)
     failed = Signal(str)
+    progress = Signal(str)
 
-    def __init__(self, fn):
+    def __init__(self, fn, with_progress: bool = False):
         super().__init__()
         self.fn = fn
+        self.with_progress = with_progress
 
     def run(self):
         try:
-            self.finished.emit(self.fn())
+            result = self.fn(self.progress.emit) if self.with_progress else self.fn()
+            self.finished.emit(result)
         except Exception as exc:
             self.failed.emit(str(exc))
 
@@ -495,7 +498,11 @@ class MainWindow(QMainWindow):
                 return
         self.latest_scan_rows = []
         self.last_history_session = None
-        self._async(lambda: scan_wifi(adapter, backend=backend), self._show_scan)
+        self._async(
+            lambda progress: scan_wifi(adapter, backend=backend, progress_callback=progress),
+            self._show_scan,
+            with_progress=True,
+        )
 
     def _show_scan(self, result):
         rows, raw = result
@@ -735,15 +742,16 @@ class MainWindow(QMainWindow):
         if path:
             self._async(lambda: analyze_80211_capture(path), self._show_capture_analysis)
 
-    def _async(self, fn, success):
+    def _async(self, fn, success, with_progress: bool = False):
         if self._busy:
             self.statusBar().showMessage("已有任务正在执行，请稍候…")
             return
         self._busy = True
         self.statusBar().showMessage("正在执行真实硬件 / 扫描任务…")
         thread = QThread(self)
-        worker = Worker(fn)
+        worker = Worker(fn, with_progress=with_progress)
         worker.moveToThread(thread)
+        worker.progress.connect(self._show_progress)
         thread.started.connect(worker.run)
         worker.finished.connect(success)
         worker.finished.connect(thread.quit)
@@ -753,6 +761,11 @@ class MainWindow(QMainWindow):
         thread.finished.connect(thread.deleteLater)
         thread.finished.connect(self._task_finished)
         thread.start()
+
+    def _show_progress(self, message: str):
+        self.statusBar().showMessage(message)
+        if hasattr(self, "scan_log"):
+            self.scan_log.setPlainText(message)
 
     def _task_finished(self):
         self._busy = False
