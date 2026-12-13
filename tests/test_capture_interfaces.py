@@ -84,6 +84,15 @@ class CaptureInterfaceTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "回读不一致"):
                     capture_passive_80211(interface, str(Path(directory) / "capture.pcapng"), 5, 6)
 
+    def test_band_uses_captured_frequency_to_disambiguate_6ghz_channel_numbers(self):
+        raw = (
+            "0x0008\tSixGhz\taa:bb:cc:dd:ee:01\t1\t-45\t5955\n"
+            "0x0008\tFiveGhz\taa:bb:cc:dd:ee:02\t36\t-50\t5180"
+        )
+        parsed = parse_80211_rows(raw)
+        self.assertEqual(parsed["networks"][0]["band"], "6 GHz")
+        self.assertEqual(parsed["networks"][1]["band"], "5 GHz")
+
     def test_passive_beacon_fields_include_decoded_security_metadata(self):
         raw = "0x0008\tOffice\taa:bb:cc:dd:ee:ff\t6\t-48\t2437\t1\t2\t4\t4\t\t\t"
         parsed = parse_80211_rows(raw)
