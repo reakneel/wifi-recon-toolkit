@@ -56,6 +56,11 @@ class WindowsWifiParserTests(unittest.TestCase):
         ]
         self.assertEqual(find_managed_interface(adapter, interfaces), interfaces[1])
 
+    def test_does_not_fallback_to_same_name_when_guid_conflicts(self):
+        adapter = {"name": "WLAN", "interface_guid": "22222222-2222-2222-2222-222222222222"}
+        interfaces = [{"name": "WLAN", "guid": "11111111-1111-1111-1111-111111111111"}]
+        self.assertIsNone(find_managed_interface(adapter, interfaces))
+
     @patch("wifi_recon.services.windows_wifi.find_managed_interface")
     @patch("wifi_recon.services.windows_wifi._scan_managed")
     def test_auto_backend_uses_managed_wlan_when_interface_exists(self, scan, find):
@@ -82,6 +87,45 @@ class WindowsWifiParserTests(unittest.TestCase):
     def test_explicit_managed_backend_refuses_wrong_adapter(self, _find):
         with self.assertRaisesRegex(RuntimeError, "没有对应的 Windows WLAN 托管接口"):
             scan_wifi({"name": "Wi-Fi", "is_wireless": True}, backend="managed")
+
+    @patch("wifi_recon.services.windows_wifi.time.sleep")
+    @patch("wifi_recon.services.windows_wifi.run_command")
+    def test_managed_scan_triggers_fresh_scan_on_selected_interface(self, run, _sleep):
+        from wifi_recon.services.windows_wifi import _scan_managed
+        run.side_effect = [
+            CommandResult(["sc.exe"], 0, "STATE : 4 RUNNING", ""),
+            CommandResult(["netsh"], 0, "Scan initiated.", ""),
+            CommandResult(["netsh"], 0, NETSH_NETWORKS, ""),
+        ]
+        adapter = {"name": "Wi-Fi", "interface_guid": "11111111-1111-1111-1111-111111111111"}
+        interface = {"name": "Wi-Fi", "guid": "11111111-1111-1111-1111-111111111111"}
+        rows, raw = _scan_managed(adapter, interface)
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(row["scan_backend"] == "windows-wlan" for row in rows))
+        self.assertIn("interface=Wi-Fi", run.call_args_list[1].args[0])
+        self.assertIn("发现 2 个 BSSID", raw)
+
+    @patch("wifi_recon.services.windows_wifi.time.sleep")
+    @patch("wifi_recon.services.windows_wifi.run_command")
+    def test_managed_scan_reports_real_zero_network_result(self, run, _sleep):
+        from wifi_recon.services.windows_wifi import _scan_managed
+        run.side_effect = [
+            CommandResult(["sc.exe"], 0, "STATE : 4 RUNNING", ""),
+            CommandResult(["netsh"], 0, "Scan initiated.", ""),
+            CommandResult(["netsh"], 0, "There are 0 networks currently visible.", ""),
+        ]
+        rows, raw = _scan_managed({"name": "Wi-Fi"}, {"name": "Wi-Fi"})
+        self.assertEqual(rows, [])
+        self.assertIn("发现 0 个 BSSID", raw)
+
+    @patch("wifi_recon.services.windows_wifi.find_managed_interface")
+    def test_disabled_adapter_is_rejected_before_scan(self, find):
+        with self.assertRaisesRegex(RuntimeError, "当前状态为 Hardware disabled"):
+            scan_wifi({
+                "name": "Wi-Fi", "display_name": "Intel AX200",
+                "is_wireless": True, "status": "Hardware disabled",
+            })
+        find.assert_not_called()
 
 
 class NpcapParserTests(unittest.TestCase):
