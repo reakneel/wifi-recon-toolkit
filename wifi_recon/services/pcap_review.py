@@ -310,8 +310,7 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 15), dwell_seconds: fl
         # returned success. Read the driver state back before starting capture.
         channel_state = run_command([helper, guid, "channel"], timeout=10)
         channel_text = (channel_state.stdout + " " + channel_state.stderr).strip()
-        channel_match = re.search(r"(?<!\d)(\d{1,3})(?!\d)", channel_text)
-        actual_channel = int(channel_match.group(1)) if channel_match else None
+        actual_channel = _read_channel_number(channel_text)
         if channel_state.returncode != 0 or actual_channel != int(channel):
             log.append(
                 f"信道 {channel}: 跳过（设置后回读为 {actual_channel if actual_channel is not None else '未知'}；"
@@ -402,8 +401,7 @@ def capture_passive_80211(
         raise RuntimeError(channel_result.stderr or channel_result.stdout or f"无法设置抓包信道 {channel}。")
     channel_state = run_command([helper, guid, "channel"], timeout=10)
     channel_text = channel_state.stdout + " " + channel_state.stderr
-    channel_match = re.search(r"(?<!\d)(\d{1,3})(?!\d)", channel_text)
-    actual_channel = int(channel_match.group(1)) if channel_match else None
+    actual_channel = _read_channel_number(channel_text)
     if channel_state.returncode != 0 or actual_channel != int(channel):
         raise RuntimeError(
             f"抓包信道回读不一致：请求 {channel}，驱动返回 {actual_channel or '未知'}。"
