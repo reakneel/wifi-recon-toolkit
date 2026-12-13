@@ -309,6 +309,11 @@ def audit_security(authentication: str, encryption: str) -> dict:
             "level": "HIGH", "label": "TKIP 兼容加密",
             "advice": "TKIP 属于旧式加密套件；建议配置 WPA2-AES/CCMP 或 WPA3。",
         }
+    if "rsn" in auth and "akm unknown" in auth:
+        return {
+            "level": "UNKNOWN", "label": "RSN 认证套件未完整解码",
+            "advice": "观察到 RSN 信息元素，但认证套件字段不完整；不能据此断言具体 WPA2/WPA3 模式或风险等级。",
+        }
     if "wpa3" in auth or auth == "owe":
         return {
             "level": "LOW", "label": "现代无线安全配置",
