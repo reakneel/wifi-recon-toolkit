@@ -110,8 +110,8 @@ class NpcapParserTests(unittest.TestCase):
 
     def test_parses_real_beacon_and_probe_response_rows(self):
         text = (
-            "0x0008\\tCafe\\taa:bb:cc:dd:ee:01\\t6\\t-48\\t2437\\n"
-            "0x0005\\tCafe\\taa:bb:cc:dd:ee:01\\t6\\t-52\\t2437"
+            "0x0008\tCafe\taa:bb:cc:dd:ee:01\t6\t-48\t2437\n"
+            "0x0005\tCafe\taa:bb:cc:dd:ee:01\t6\t-52\t2437"
         )
         result = parse_80211_rows(text)
         self.assertEqual(result["frame_count"], 2)
