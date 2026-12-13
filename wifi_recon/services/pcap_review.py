@@ -246,3 +246,40 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 14), dwell_seconds: fl
     if not rows:
         log.append("本次没有接收到 Beacon/Probe Response。此结果是 0 AP 观测，不会伪造网络；请检查信道、驱动和 Npcap raw 802.11。")
     return rows, "\n".join(log)
+
+
+def capture_passive_80211(interface_path: str, output_path: str, duration_seconds: int = 30):
+    """Save a passive raw 802.11 capture from an explicitly selected Npcap path."""
+    if not isinstance(interface_path, str) or not interface_path.startswith(r"\\Device\\NPF_"):
+        raise ValueError("必须选择已枚举的 Npcap 无线接口，不能使用猜测的数字编号。")
+    if not 5 <= int(duration_seconds) <= 300:
+        raise ValueError("抓包时长必须在 5–300 秒之间。")
+    target = Path(output_path).expanduser().resolve()
+    if target.suffix.casefold() not in {".pcap", ".pcapng"}:
+        raise ValueError("输出文件扩展名必须为 .pcap 或 .pcapng。")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    result = run_command([
+        _tshark_path(), "-I", "-i", interface_path,
+        "-a", f"duration:{int(duration_seconds)}", "-w", str(target),
+    ], timeout=int(duration_seconds) + 45)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr or result.stdout or "Npcap 被动抓包失败。")
+    if not target.exists() or target.stat().st_size <= 24:
+        raise RuntimeError("抓包完成但文件为空；没有产生有效 PCAP 数据。")
+    return summarize_80211_capture(str(target))
+
+
+def summarize_80211_capture(path: str) -> dict:
+    """Read only Beacon and Probe Response metadata from a saved capture."""
+    result = run_command([
+        _tshark_path(), "-r", path, "-Y", MANAGEMENT_FILTER, *FIELD_ARGS,
+    ], timeout=90)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr or result.stdout or "无法解析抓包文件中的 802.11 管理帧。")
+    parsed = parse_80211_rows(result.stdout)
+    parsed["message"] = (
+        "已解析被动 Beacon/Probe Response 元数据。"
+        if parsed["frame_count"] else
+        "抓包文件中没有解析到 Beacon/Probe Response；请检查 Monitor Mode、驱动、信道和采集窗口。"
+    )
+    return parsed
