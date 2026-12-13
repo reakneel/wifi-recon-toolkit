@@ -87,9 +87,10 @@ class WindowsWifiParserTests(unittest.TestCase):
         interfaces = [{"name": "WLAN", "guid": "11111111-1111-1111-1111-111111111111"}]
         self.assertIsNone(find_managed_interface(adapter, interfaces))
 
+    @patch("wifi_recon.services.windows_wifi._monitor_mode_active", return_value=False)
     @patch("wifi_recon.services.windows_wifi.find_managed_interface")
     @patch("wifi_recon.services.windows_wifi._scan_managed")
-    def test_auto_backend_uses_managed_wlan_when_interface_exists(self, scan, find):
+    def test_auto_backend_uses_managed_wlan_when_interface_exists(self, scan, find, _monitor):
         adapter = {"name": "Wi-Fi", "is_wireless": True, "is_physical": True}
         interface = {"name": "Wi-Fi", "guid": "guid"}
         find.return_value = interface
@@ -99,15 +100,43 @@ class WindowsWifiParserTests(unittest.TestCase):
         self.assertEqual(raw, "raw")
         scan.assert_called_once_with(adapter, interface)
 
+    @patch("wifi_recon.services.windows_wifi._monitor_mode_active", return_value=False)
     @patch("wifi_recon.services.windows_wifi.find_managed_interface", return_value=None)
     @patch("wifi_recon.services.windows_wifi.scan_monitor_adapter")
-    def test_auto_backend_uses_monitor_backend_when_no_managed_interface(self, scan, _find):
+    def test_auto_backend_uses_monitor_backend_when_no_managed_interface(self, scan, _find, _monitor):
         adapter = {"name": "", "description": "Qualcomm Atheros AR9271", "is_wireless": True, "is_physical": True}
         scan.return_value = ([{"ssid": "Cafe", "bssid": "aa:bb:cc:dd:ee:01"}], "monitor")
         rows, raw = scan_wifi(adapter, backend="auto")
         self.assertEqual(len(rows), 1)
         self.assertEqual(raw, "monitor")
         scan.assert_called_once()
+
+    @patch("wifi_recon.services.windows_wifi._monitor_mode_active", return_value=True)
+    @patch("wifi_recon.services.windows_wifi.find_managed_interface")
+    @patch("wifi_recon.services.windows_wifi.scan_monitor_adapter")
+    def test_auto_backend_prefers_monitor_when_driver_reports_monitor_mode(
+        self, scan, find, _monitor
+    ):
+        adapter = {
+            "name": "WLAN 2", "interface_guid": "guid",
+            "is_wireless": True, "is_physical": True,
+        }
+        find.return_value = {"name": "WLAN 2", "guid": "guid"}
+        scan.return_value = ([{"ssid": "Cafe", "bssid": "aa:bb:cc:dd:ee:01"}], "monitor")
+        rows, raw = scan_wifi(adapter, backend="auto")
+        self.assertEqual(rows[0]["ssid"], "Cafe")
+        self.assertEqual(raw, "monitor")
+        scan.assert_called_once()
+
+    @patch("wifi_recon.services.windows_wifi._monitor_mode_active", return_value=True)
+    @patch("wifi_recon.services.windows_wifi.find_managed_interface")
+    def test_explicit_managed_backend_refuses_adapter_in_monitor_mode(self, find, _monitor):
+        find.return_value = {"name": "WLAN 2", "guid": "guid"}
+        with self.assertRaisesRegex(RuntimeError, "当前已处于 Npcap Monitor Mode"):
+            scan_wifi({
+                "name": "WLAN 2", "interface_guid": "guid",
+                "is_wireless": True, "is_physical": True,
+            }, backend="managed")
 
     @patch("wifi_recon.services.windows_wifi.find_managed_interface", return_value=None)
     def test_explicit_managed_backend_refuses_wrong_adapter(self, _find):
