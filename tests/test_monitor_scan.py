@@ -75,6 +75,8 @@ class MonitorScanTests(unittest.TestCase):
                     return CommandResult(args, 0, "monitor", "")
                 if args[2:] == ["channel", "6"]:
                     return CommandResult(args, 0, "Success", "")
+                if args[2:] == ["channel"]:
+                    return CommandResult(args, 0, "6", "")
             if args[0] == "tshark.exe":
                 fields = "\t".join(["0x0008", "Cafe", "aa:bb:cc:dd:ee:01", "6", "-48", "2437"])
                 return CommandResult(args, 0, fields, "")
@@ -94,6 +96,39 @@ class MonitorScanTests(unittest.TestCase):
         self.assertEqual(len(tshark_calls), 1)
         self.assertIn("-I", tshark_calls[0])
         self.assertIn(r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222}", tshark_calls[0])
+
+    @patch("wifi_recon.services.pcap_review._tshark_path", return_value="tshark.exe")
+    @patch("wifi_recon.services.pcap_review._wlanhelper_path", return_value="WlanHelper.exe")
+    @patch("wifi_recon.services.pcap_review.match_capture_interface")
+    @patch("wifi_recon.services.pcap_review._is_admin", return_value=True)
+    @patch("wifi_recon.services.pcap_review.run_command")
+    def test_does_not_capture_if_driver_did_not_switch_to_requested_channel(
+        self, run, _admin, match, _helper, _tshark
+    ):
+        match.return_value = {
+            "interface_path": r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222}",
+            "interface_guid": GUID,
+        }
+
+        def command(args, timeout=25):
+            if args[0] == "WlanHelper.exe":
+                if args[2:] == ["modes"]:
+                    return CommandResult(args, 0, "managed, monitor", "")
+                if args[2:] == ["mode", "monitor"]:
+                    return CommandResult(args, 0, "Success", "")
+                if args[2:] == ["mode"]:
+                    return CommandResult(args, 0, "monitor", "")
+                if args[2:] == ["channel", "6"]:
+                    return CommandResult(args, 0, "Success", "")
+                if args[2:] == ["channel"]:
+                    return CommandResult(args, 0, "11", "")
+            self.fail(f"Unexpected command: {args}")
+
+        run.side_effect = command
+        with patch("wifi_recon.services.pcap_review._require_npcap_raw_80211", return_value=[]):
+            with self.assertRaisesRegex(RuntimeError, "所有请求的 2.4 GHz 信道都无法设置"):
+                scan_monitor_adapter(ADAPTER, channels=[6], dwell_seconds=1.0)
+        self.assertFalse(any(call.args[0][0] == "tshark.exe" for call in run.call_args_list))
 
     @patch("wifi_recon.services.pcap_review._is_admin", return_value=False)
     def test_requires_elevation_before_monitor_mode(self, _admin):
