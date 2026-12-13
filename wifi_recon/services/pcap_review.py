@@ -25,6 +25,7 @@ FIELD_ARGS = [
     "-e", "wlan.rsn.akms.type", "-e", "wlan.rsn.pcs.type",
     "-e", "wlan.rsn.gcs.type", "-e", "wlan.wfa.ie.wpa.akms.type",
     "-e", "wlan.wfa.ie.wpa.ucs", "-e", "wlan.wfa.ie.wpa.mcs",
+    "-e", "wlan.rsn.version",
 ]
 
 
@@ -184,9 +185,9 @@ def parse_80211_rows(text: str) -> dict:
     frame_count = 0
     for line in text.splitlines():
         fields = line.split("\t")
-        fields += [""] * (13 - len(fields))
+        fields += [""] * (14 - len(fields))
         subtype, ssid, bssid, channel, signal, frequency = fields[:6]
-        security = parse_tshark_security_fields(*fields[6:13])
+        security = parse_tshark_security_fields(*fields[6:13], rsn_version_value=fields[13])
         try:
             subtype_value = int(subtype, 0)
         except (TypeError, ValueError):
