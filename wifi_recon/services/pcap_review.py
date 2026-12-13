@@ -296,7 +296,7 @@ def scan_monitor_adapter(
     if verified_mode.returncode != 0 or "monitor" not in (verified_mode.stdout + verified_mode.stderr).casefold():
         raise RuntimeError("WlanHelper 未能确认网卡已进入 Monitor Mode；已停止扫描，避免输出伪造结果。")
 
-    combined: dict[tuple[str, str], dict] = {}
+    combined: dict[str, dict] = {}
     log = [
         f"物理网卡：{adapter.get('name') or '(无 Windows 连接名称)'}",
         f"设备描述：{adapter.get('description') or adapter.get('display_name')}",
