@@ -377,8 +377,6 @@ def scan_monitor_adapter(
                 current["beacon_count"] += row["beacon_count"]
                 current["probe_response_count"] += row["probe_response_count"]
                 current["signal_samples_dbm"].extend(row["signal_samples_dbm"])
-                if row["signal_dbm"] is not None:
-                    current["signal_dbm"] = row["signal_dbm"]
                 if row.get("security_ie_present") and (
                     not current.get("security_ie_present")
                     or "AKM unknown" in str(current.get("authentication", ""))
@@ -388,14 +386,16 @@ def scan_monitor_adapter(
                         "akm_suites", "cipher_suites", "privacy_enabled", "security_ie_present",
                     ):
                         current[field] = row.get(field)
-                current["channel"] = row["channel"]
-                current["channel_num"] = row.get("channel_num")
-                current["band"] = row.get("band")
-                current["frequency_mhz"] = row.get("frequency_mhz")
-                if row.get("observed_at") and (
+                newer_observation = bool(row.get("observed_at")) and (
                     not current.get("observed_at") or row["observed_at"] > current["observed_at"]
-                ):
+                )
+                no_timestamps = not row.get("observed_at") and not current.get("observed_at")
+                if newer_observation:
                     current["observed_at"] = row["observed_at"]
+                if newer_observation or no_timestamps:
+                    for field in ("signal_dbm", "channel", "channel_num", "band", "frequency_mhz"):
+                        if row.get(field) is not None:
+                            current[field] = row[field]
                 current["scan_freshness"] = "current-scan"
 
     if scanned_channels == 0:
