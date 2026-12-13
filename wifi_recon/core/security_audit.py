@@ -153,6 +153,99 @@ def parse_security_information_elements(
     }
 
 
+def _parse_integer_values(value) -> set[int]:
+    values: set[int] = set()
+    for item in str(value or "").replace(";", ",").split(","):
+        token = item.strip()
+        if not token:
+            continue
+        try:
+            values.add(int(token, 0))
+        except ValueError:
+            try:
+                values.add(int(token, 10))
+            except ValueError:
+                continue
+    return values
+
+
+def _suite_type_values(value) -> set[int]:
+    result = _parse_integer_values(value)
+    if result:
+        return {item & 0xFF for item in result}
+    # Some TShark versions render a vendor suite as 00:50:f2:04.
+    import re
+    parts = re.findall(r"[0-9a-fA-F]{2}", str(value or ""))
+    return {int(parts[-1], 16)} if len(parts) >= 4 else set()
+
+
+def parse_tshark_security_fields(
+    privacy_value="",
+    rsn_akm_value="",
+    rsn_pairwise_value="",
+    rsn_group_value="",
+    wpa_akm_value="",
+    wpa_pairwise_value="",
+    wpa_group_value="",
+) -> dict:
+    """Interpret TShark-decoded Beacon/Probe Response security fields."""
+    privacy = None
+    if str(privacy_value).strip() in {"0", "False", "false"}:
+        privacy = False
+    elif str(privacy_value).strip() in {"1", "True", "true"}:
+        privacy = True
+
+    rsn_akms = _parse_integer_values(rsn_akm_value)
+    wpa_akms = _parse_integer_values(wpa_akm_value)
+    ciphers = (
+        _parse_integer_values(rsn_pairwise_value)
+        | _parse_integer_values(rsn_group_value)
+        | _suite_type_values(wpa_pairwise_value)
+        | _suite_type_values(wpa_group_value)
+    )
+    cipher_names = sorted({CIPHER_NAMES.get(value, f"Cipher-{value}") for value in ciphers})
+
+    if 8 in rsn_akms or 9 in rsn_akms:
+        authentication = "WPA2/WPA3 Transition" if 2 in rsn_akms else "WPA3-Personal"
+    elif 18 in rsn_akms:
+        authentication = "OWE"
+    elif rsn_akms & {2, 4, 6}:
+        authentication = "WPA2-Personal"
+    elif rsn_akms & {1, 3, 5, 11, 12}:
+        authentication = "WPA2-Enterprise"
+    elif wpa_akms & {2, 4}:
+        authentication = "WPA-Personal"
+    elif wpa_akms & {1, 3}:
+        authentication = "WPA-Enterprise"
+    elif privacy is False:
+        authentication = "Open"
+    elif privacy is True:
+        authentication = "Legacy Privacy"
+    else:
+        authentication = "Unknown"
+
+    if cipher_names:
+        encryption = "/".join(cipher_names)
+    elif authentication == "Open":
+        encryption = "None"
+    else:
+        encryption = "Unknown"
+    protocols = []
+    if rsn_akms:
+        protocols.append("RSN")
+    if wpa_akms:
+        protocols.append("WPA")
+    return {
+        "authentication": authentication,
+        "encryption": encryption,
+        "security_protocols": protocols,
+        "akm_suites": sorted(rsn_akms | wpa_akms),
+        "cipher_suites": cipher_names,
+        "privacy_enabled": privacy,
+        "security_ie_present": bool(protocols),
+    }
+
+
 def audit_security(authentication: str, encryption: str) -> dict:
     """Return conservative defensive findings; unknown metadata is never treated as open."""
     auth = str(authentication or "").casefold()
