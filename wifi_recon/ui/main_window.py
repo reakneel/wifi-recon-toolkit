@@ -269,6 +269,7 @@ class MainWindow(QMainWindow):
         self.adapter_table.setRowCount(len(adapters))
         self.adapter_combo.clear()
         wireless = [item for item in adapters if item.get("is_wireless")]
+        scan_targets = [item for item in wireless if item.get("is_physical") is not False and item.get("is_virtual") is not True]
         for index, adapter in enumerate(adapters):
             if adapter.get("is_wireless") and adapter.get("is_physical") is True:
                 kind = "无线物理网卡"
@@ -295,7 +296,7 @@ class MainWindow(QMainWindow):
             ]
             for column, value in enumerate(values):
                 self.adapter_table.setItem(index, column, QTableWidgetItem(str(value)))
-        for adapter in wireless:
+        for adapter in scan_targets:
             label = (
                 f"{adapter.get('name') or '(未分配接口名)'} | "
                 f"{adapter.get('description') or adapter.get('display_name')} | "
@@ -304,6 +305,8 @@ class MainWindow(QMainWindow):
             self.adapter_combo.addItem(label, adapter)
         if not wireless:
             self.adapter_combo.addItem("未枚举到无线网卡；请检查设备管理器和驱动", None)
+        elif not scan_targets:
+            self.adapter_combo.addItem("未发现可确认的物理无线网卡；请检查设备状态", None)
         physical_wireless = sum(1 for item in wireless if item.get("is_physical"))
         self.hardware_summary.setText(
             f"枚举到 {len(adapters)} 个网络设备；无线设备 {len(wireless)} 个；"
