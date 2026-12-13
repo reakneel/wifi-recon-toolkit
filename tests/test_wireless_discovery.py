@@ -143,6 +143,16 @@ class WindowsWifiParserTests(unittest.TestCase):
         self.assertIn("本轮 BSS 列表为空", raw)
 
     @patch("wifi_recon.services.windows_wifi.find_managed_interface")
+    def test_virtual_wireless_adapter_is_rejected_before_scan(self, find):
+        with self.assertRaisesRegex(RuntimeError, "虚拟/非物理接口"):
+            scan_wifi({
+                "name": "Wi-Fi Direct Virtual Adapter",
+                "display_name": "Microsoft Wi-Fi Direct Virtual Adapter",
+                "is_wireless": True, "is_physical": False, "is_virtual": True,
+            })
+        find.assert_not_called()
+
+    @patch("wifi_recon.services.windows_wifi.find_managed_interface")
     def test_disabled_adapter_is_rejected_before_scan(self, find):
         with self.assertRaisesRegex(RuntimeError, "当前状态为 Hardware disabled"):
             scan_wifi({
