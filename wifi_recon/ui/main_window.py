@@ -14,8 +14,9 @@ from wifi_recon.core.audit import classify_security
 from wifi_recon.services.diagnostics import collect_diagnostics
 from wifi_recon.services.hardware import enumerate_windows_adapters
 from wifi_recon.services.pcap_review import (
-    capture_passive_80211, list_capture_interfaces, review_capture,
+    capture_passive_80211, list_capture_interfaces,
 )
+from wifi_recon.services.radio_analysis import analyze_80211_capture
 from wifi_recon.services.windows_wifi import AccessPointInventory, scan_wifi
 
 
@@ -286,7 +287,7 @@ class MainWindow(QMainWindow):
                 network.get("probe_response_count", ""),
                 network.get("authentication", ""),
                 network.get("encryption", ""),
-                assessment["level"] if network.get("scan_backend") == "windows-wlan" else "未评估",
+                assessment["level"] if str(network.get("scan_backend", "")).startswith("windows-wlan") else "未评估",
                 network.get("scan_backend", ""),
             ]
             for column, value in enumerate(values):
@@ -402,14 +403,40 @@ class MainWindow(QMainWindow):
         )
 
     def _show_passive_capture(self, result):
-        lines = [f"管理帧数量：{result['frame_count']}", result.get("message", "")]
+        self._show_capture_analysis(result)
+        self.statusBar().showMessage(f"被动抓包完成 · {result['frame_count']} 个管理帧")
+
+    def _show_capture_analysis(self, result):
+        lines = [
+            result.get("message", ""),
+            f"Beacon / Probe Response 管理帧：{result.get('frame_count', 0)}",
+            f"唯一 AP / BSSID：{result.get('ap_count', len(result.get('networks', [])))}",
+            "", "=== 信道分布（观察到的 AP / 管理帧，不代表空口占用率） ===",
+        ]
+        channels = result.get("channel_distribution", [])
+        maximum = max((item.get("ap_count", 0) for item in channels), default=1) or 1
+        for item in channels:
+            bar = "█" * max(1, round(item["ap_count"] / maximum * 20))
+            lines.append(
+                f"信道 {item['channel']:>3} {bar} {item['ap_count']} AP · "
+                f"Beacon {item['beacon_count']} · Probe Response {item['probe_response_count']}"
+            )
+        signal = result.get("signal_summary", {})
+        lines.extend([
+            "", "=== Radiotap RSSI 摘要 ===",
+            f"样本数：{signal.get('sample_count', 0)} · 平均：{signal.get('average_dbm')} dBm · "
+            f"范围：{signal.get('minimum_dbm')} 至 {signal.get('maximum_dbm')} dBm",
+            result.get("interpretation", ""),
+            "", "=== AP 明细 ===",
+        ])
         for item in result.get("networks", []):
             lines.append(
-                f"{item['ssid']} | {item['bssid']} | channel={item['channel']} | "
-                f"Beacon={item['beacon_count']} | ProbeResponse={item['probe_response_count']}"
+                f"{item.get('ssid')} | {item.get('bssid')} | 信道 {item.get('channel')} | "
+                f"RSSI {item.get('signal_dbm')} dBm | Beacon {item.get('beacon_count')} | "
+                f"Probe Response {item.get('probe_response_count')}"
             )
+        lines.extend(["", "=== 协议层级 ===", result.get("protocol_summary", "")])
         self.pcap.setPlainText("\n".join(lines))
-        self.statusBar().showMessage(f"被动抓包完成 · {result['frame_count']} 个管理帧")
 
     def _open_capture(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -417,7 +444,7 @@ class MainWindow(QMainWindow):
             "Capture files (*.pcap *.pcapng);;All files (*.*)",
         )
         if path:
-            self._async(lambda: review_capture(path), self.pcap.setPlainText)
+            self._async(lambda: analyze_80211_capture(path), self._show_capture_analysis)
 
     def _async(self, fn, success):
         if self._busy:
