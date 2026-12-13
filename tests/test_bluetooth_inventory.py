@@ -6,10 +6,13 @@ from wifi_recon.services.bluetooth_inventory import scan_nearby_ble
 
 
 class FakeScanner:
+    instances = []
+
     def __init__(self, detection_callback, scanning_mode):
         self.callback = detection_callback
         self.scanning_mode = scanning_mode
         self.stopped = False
+        self.instances.append(self)
 
     async def start(self):
         device = SimpleNamespace(address="AA:BB:CC:DD:EE:FF", name="BLE fallback name")
@@ -28,16 +31,9 @@ class FakeScanner:
 
 class BluetoothInventoryTests(unittest.TestCase):
     @patch("wifi_recon.services.bluetooth_inventory.asyncio.sleep", new=lambda _seconds: _no_wait())
-    @patch("wifi_recon.services.bluetooth_inventory._bleak_scanner_class")
-    def test_passive_ble_scan_returns_real_advertisement_metadata(self, scanner_class):
-        scanner_holder = {}
-
-        def factory(**kwargs):
-            scanner = FakeScanner(**kwargs)
-            scanner_holder["scanner"] = scanner
-            return scanner
-
-        scanner_class.side_effect = factory
+    @patch("wifi_recon.services.bluetooth_inventory._bleak_scanner_class", return_value=FakeScanner)
+    def test_passive_ble_scan_returns_real_advertisement_metadata(self, _scanner_class):
+        FakeScanner.instances.clear()
         with patch("wifi_recon.services.bluetooth_inventory.os.name", "nt"):
             rows = scan_nearby_ble(1.0)
         self.assertEqual(len(rows), 1)
@@ -46,7 +42,7 @@ class BluetoothInventoryTests(unittest.TestCase):
         self.assertEqual(rows[0]["rssi"], -67)
         self.assertEqual(rows[0]["scan_mode"], "passive")
         self.assertEqual(rows[0]["manufacturer_data"]["76"], "0102")
-        self.assertTrue(scanner_holder["scanner"].stopped)
+        self.assertTrue(FakeScanner.instances[-1].stopped)
 
     @patch("wifi_recon.services.bluetooth_inventory._bleak_scanner_class")
     def test_no_advertisements_returns_empty_list(self, scanner_class):
@@ -61,7 +57,7 @@ class BluetoothInventoryTests(unittest.TestCase):
             async def stop(self):
                 return None
 
-        scanner_class.return_value = EmptyScanner(None, "passive")
+        scanner_class.return_value = EmptyScanner
         with patch("wifi_recon.services.bluetooth_inventory.os.name", "nt"), patch(
             "wifi_recon.services.bluetooth_inventory.asyncio.sleep", new=lambda _seconds: _no_wait()
         ):
