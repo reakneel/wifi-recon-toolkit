@@ -35,6 +35,33 @@ class WindowsWifiParserTests(unittest.TestCase):
         self.assertEqual(rows[0]["band"], "2.4 GHz")
         self.assertEqual(rows[1]["band"], "5 GHz/6 GHz")
 
+    def test_parses_japanese_managed_interface_output(self):
+        text = """システム上に 1 個のインターフェイスがあります:
+    名前 : Wi-Fi
+    説明 : Qualcomm Atheros AR9271 Wireless Network Adapter
+    GUID : {22222222-2222-2222-2222-222222222222}
+    物理アドレス : aa:bb:cc:dd:ee:02
+    状態 : 切断
+"""
+        rows = parse_managed_interfaces(text)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], "Wi-Fi")
+        self.assertEqual(rows[0]["guid"], "22222222-2222-2222-2222-222222222222")
+
+    def test_parses_japanese_netsh_network_fields(self):
+        text = """SSID 1 : Tokyo-Test
+    認証 : WPA2-パーソナル
+    暗号化 : CCMP
+    BSSID 1 : 00-11-22-33-44-55
+         信号 : 82%
+         チャネル : 11
+"""
+        rows = parse_networks(text)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["bssid"], "00:11:22:33:44:55")
+        self.assertEqual(rows[0]["signal_pct"], 82)
+        self.assertEqual(rows[0]["channel_num"], 11)
+
     def test_parses_chinese_managed_interface_output(self):
         text = """系统上有 1 个接口:
     名称 : WLAN
