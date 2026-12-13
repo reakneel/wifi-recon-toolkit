@@ -25,7 +25,7 @@ FIELD_ARGS = [
     "-e", "wlan.rsn.akms.type", "-e", "wlan.rsn.pcs.type",
     "-e", "wlan.rsn.gcs.type", "-e", "wlan.wfa.ie.wpa.akms.type",
     "-e", "wlan.wfa.ie.wpa.ucs", "-e", "wlan.wfa.ie.wpa.mcs",
-    "-e", "wlan.rsn.version",
+    "-e", "wlan.rsn.version", "-e", "frame.time_epoch",
 ]
 
 
@@ -212,6 +212,8 @@ def parse_80211_rows(text: str) -> dict:
             "beacon_count": 0,
             "probe_response_count": 0,
             "signal_samples_dbm": [],
+            "observed_at": None,
+            "scan_freshness": "current-scan",
         })
         # One AP identity is one BSSID. A hidden Beacon and a named Probe
         # Response from the same BSSID must not become two AP rows.
@@ -228,6 +230,8 @@ def parse_80211_rows(text: str) -> dict:
                               "5 GHz/6 GHz" if channel.isdigit() else "未知")
         if frequency:
             record["frequency_mhz"] = frequency
+        if observed_at and (not record.get("observed_at") or observed_at > record["observed_at"]):
+            record["observed_at"] = observed_at
         current_security_incomplete = "AKM unknown" in str(record.get("authentication", ""))
         incoming_security_complete = "AKM unknown" not in str(security.get("authentication", ""))
         if security.get("security_ie_present") and (
