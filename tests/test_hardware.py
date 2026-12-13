@@ -104,6 +104,19 @@ class HardwareInventoryTests(unittest.TestCase):
         self.assertTrue(rows[0]["is_wireless"])
         self.assertTrue(rows[0]["is_physical"])
 
+    def test_unknown_physical_and_virtual_flags_remain_unknown(self):
+        rows = parse_windows_adapter_inventory({
+            "cim_adapters": [{
+                "name": "Wi-Fi",
+                "description": "Generic Wireless Adapter",
+                "adapter_type_id": 9,
+                "interface_guid": "{33333333-3333-3333-3333-333333333333}",
+            }],
+        })
+        self.assertTrue(rows[0]["is_wireless"])
+        self.assertIsNone(rows[0]["is_physical"])
+        self.assertIsNone(rows[0]["is_virtual"])
+
     def test_accepts_json_payload(self):
         rows = parse_windows_adapter_inventory(json.dumps(PAYLOAD))
         self.assertEqual(len(rows), 2)
