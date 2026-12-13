@@ -200,7 +200,7 @@ def scan_wifi(adapter: dict | None = None, backend: str = "auto",
     """Scan the selected physical adapter using its real available backend."""
     if adapter is None:
         candidates = [item for item in enumerate_windows_adapters()
-                      if item.get("is_wireless") and item.get("is_physical")]
+                      if item.get("is_wireless") and item.get("is_physical") is not False]
         if not candidates:
             raise RuntimeError("没有枚举到物理无线网卡。请先刷新真实网卡清单并检查驱动/设备管理器。")
         adapter = candidates[0]
