@@ -13,6 +13,36 @@ class HardwareFirstUiTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_empty_scan_clears_current_results_but_keeps_session_inventory(self):
+        class FakeHistory:
+            def record_scan(self, *_args, **_kwargs):
+                return "session"
+            def list_access_points(self):
+                return []
+            def list_findings(self):
+                return []
+
+        with patch.object(MainWindow, "_refresh_adapters", lambda _self: None), patch(
+            "wifi_recon.ui.main_window.HistoryStore", return_value=FakeHistory()
+        ):
+            window = MainWindow()
+        window._show_scan(([{
+            "ssid": "Known AP", "bssid": "aa:bb:cc:dd:ee:ff",
+            "signal_dbm": -50, "channel_num": 6, "band": "2.4 GHz",
+            "authentication": "WPA2-Personal", "encryption": "CCMP",
+            "scan_backend": "windows-wlan-native",
+        }], "one AP"))
+        self.assertEqual(window.table.rowCount(), 1)
+        self.assertEqual(len(window.scan_rows), 1)
+        self.assertEqual(len(window.ap_inventory.snapshot()), 1)
+
+        window._show_scan(([], "zero AP"))
+        self.assertEqual(window.table.rowCount(), 0)
+        self.assertEqual(window.scan_rows, [])
+        self.assertEqual(len(window.ap_inventory.snapshot()), 1)
+        self.assertIn("0 个本轮 AP", window.statusBar().currentMessage())
+        window.close()
+
     def test_ui_lists_live_adapter_data_without_static_model_claims(self):
         with patch.object(MainWindow, "_refresh_adapters", lambda _self: None):
             window = MainWindow()
