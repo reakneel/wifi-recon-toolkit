@@ -497,6 +497,8 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 return
         self.latest_scan_rows = []
+        self.bluetooth_rows = []
+        self.ble_table.setRowCount(0)
         self.last_history_session = None
         self.scan_log.clear()
         self._async(
