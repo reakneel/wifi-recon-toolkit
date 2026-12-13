@@ -198,6 +198,15 @@ def parse_bss_entries(entries: list[tuple[WLAN_BSS_ENTRY, bytes]]) -> list[dict]
         if new_seen and (not old_seen or new_seen > old_seen):
             if row.get("ssid") == "<隐藏 SSID>" and old.get("ssid") != "<隐藏 SSID>":
                 row["ssid"] = old["ssid"]
+            if old.get("security_ie_present") and (
+                not row.get("security_ie_present")
+                or "AKM unknown" in str(row.get("authentication", ""))
+            ):
+                for field in (
+                    "authentication", "encryption", "security_protocols", "akm_suites",
+                    "cipher_suites", "privacy_enabled", "security_ie_present",
+                ):
+                    row[field] = old.get(field)
             unique[bssid] = row
             continue
         if not new_seen and not old_seen and row["signal_dbm"] > old["signal_dbm"]:
