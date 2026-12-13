@@ -173,7 +173,7 @@ def _scan_managed(adapter: dict, interface: dict) -> tuple[list[dict], str]:
 
 
 def scan_wifi(adapter: dict | None = None, backend: str = "auto",
-              monitor_channels=range(1, 14), dwell_seconds: float = 1.5) -> tuple[list[dict], str]:
+              monitor_channels=range(1, 15), dwell_seconds: float = 1.5) -> tuple[list[dict], str]:
     """Scan the selected physical adapter using its real available backend."""
     if adapter is None:
         candidates = [item for item in enumerate_windows_adapters()
