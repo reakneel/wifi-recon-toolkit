@@ -26,3 +26,14 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Build package
         run: python -m build
+      - name: Build and verify source ZIP
+        run: python scripts/package_source.py
+      - name: Upload acceptance artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: wifi-recon-toolkit-windows-source
+          path: |
+            dist/*.zip
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
