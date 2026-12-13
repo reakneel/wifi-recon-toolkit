@@ -261,7 +261,7 @@ class NpcapParserTests(unittest.TestCase):
             "0x0008", "Cafe", "aa:bb:cc:dd:ee:01", "6", "-48", "2437",
             "1", "2", "4", "4", "", "", "", "1", "1797206400.250000000",
         ]
-        parsed = parse_80211_rows("\\t".join(fields))
+        parsed = parse_80211_rows("\t".join(fields))
         self.assertEqual(parsed["networks"][0]["observed_at"], "2026-12-14T00:00:00.250+00:00")
         self.assertEqual(parsed["networks"][0]["scan_freshness"], "current-scan")
 
