@@ -156,9 +156,19 @@ def parse_security_information_elements(
 
 def _parse_integer_values(value) -> set[int]:
     values: set[int] = set()
+    names = {
+        "WEP40": 1, "TKIP": 2, "CCMP": 4, "CCMP-128": 4,
+        "WEP104": 5, "GCMP": 8, "GCMP-128": 8, "GCMP-256": 9,
+        "CCMP-256": 10, "802.1X": 1, "8021X": 1, "PSK": 2,
+        "FT-802.1X": 3, "FT-PSK": 4, "802.1X-SHA256": 5,
+        "PSK-SHA256": 6, "SAE": 8, "FT-SAE": 9, "OWE": 18,
+    }
     for item in str(value or "").replace(";", ",").split(","):
         token = item.strip()
         if not token:
+            continue
+        if token.upper() in names:
+            values.add(names[token.upper()])
             continue
         try:
             values.add(int(token, 0))
