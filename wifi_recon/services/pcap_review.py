@@ -260,12 +260,17 @@ def _capture_channel(interface_path: str, channel: int, dwell_seconds: float) ->
     return parsed
 
 
-def scan_monitor_adapter(adapter: dict, channels=range(1, 15), dwell_seconds: float = 1.5) -> tuple[list[dict], str]:
+def scan_monitor_adapter(
+    adapter: dict, channels=range(1, 15), dwell_seconds: float = 1.5,
+    progress_callback=None,
+) -> tuple[list[dict], str]:
     """Passively sweep 2.4 GHz channels using the selected physical adapter."""
     if not _is_admin():
         raise RuntimeError("Npcap Monitor Mode 需要管理员权限。请以管理员身份启动本程序后重试。")
     if not 0.5 <= float(dwell_seconds) <= 10:
         raise ValueError("每个信道的监听时长必须在 0.5–10 秒之间。")
+    if progress_callback:
+        progress_callback("正在检查 Npcap raw 802.11 和 Monitor Mode 能力……")
     runtime_notes = _require_npcap_raw_80211()
     helper = _wlanhelper_path()
     interface = match_capture_interface(adapter)
@@ -300,11 +305,16 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 15), dwell_seconds: fl
         *runtime_notes,
     ]
     scanned_channels = 0
-    for channel in channels:
+    channel_list = list(channels)
+    for channel_index, channel in enumerate(channel_list, start=1):
+        if progress_callback:
+            progress_callback(f"信道 {channel_index}/{len(channel_list)}：正在切换并验证信道 {channel}……")
         channel_result = run_command([helper, guid, "channel", str(int(channel))], timeout=10)
         if channel_result.returncode != 0:
             detail = channel_result.stderr or channel_result.stdout or "驱动拒绝设置该信道"
             log.append(f"信道 {channel}: 跳过（{detail.strip()}）")
+            if progress_callback:
+                progress_callback(f"信道 {channel_index}/{len(channel_list)}：驱动拒绝信道 {channel}，已跳过。")
             continue
         # Do not count a channel as scanned just because the set command
         # returned success. Read the driver state back before starting capture.
@@ -316,10 +326,16 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 15), dwell_seconds: fl
                 f"信道 {channel}: 跳过（设置后回读为 {actual_channel if actual_channel is not None else '未知'}；"
                 f"{channel_text or '驱动未返回当前信道'}）"
             )
+            if progress_callback:
+                progress_callback(f"信道 {channel_index}/{len(channel_list)}：回读不匹配，已跳过。")
             continue
+        if progress_callback:
+            progress_callback(f"信道 {channel_index}/{len(channel_list)}：正在监听 {dwell_seconds:g} 秒……")
         parsed = _capture_channel(interface["interface_path"], int(channel), float(dwell_seconds))
         scanned_channels += 1
         log.append(f"信道 {channel}: {parsed['frame_count']} 个 Beacon/Probe Response")
+        if progress_callback:
+            progress_callback(f"信道 {channel_index}/{len(channel_list)}：捕获 {parsed['frame_count']} 个管理帧，识别 {len(parsed['networks'])} 个 BSSID。")
         for row in parsed["networks"]:
             key = row["bssid"]
             current = combined.get(key)
