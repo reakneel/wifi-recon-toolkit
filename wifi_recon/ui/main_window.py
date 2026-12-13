@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 from wifi_recon.core.audit import classify_security
 from wifi_recon.services.capture_validation import evaluate_capture_metadata, inspect_capture_stack
 from wifi_recon.services.diagnostics import collect_diagnostics
+from wifi_recon.services.history_store import HistoryStore
 from wifi_recon.services.hardware import enumerate_windows_adapters
 from wifi_recon.services.pcap_review import (
     capture_passive_80211, list_capture_interfaces,
@@ -44,6 +45,14 @@ class MainWindow(QMainWindow):
         self.scan_rows: list[dict] = []
         self.ap_inventory = AccessPointInventory()
         self.capture_interfaces: list[dict] = []
+        self.latest_scan_rows: list[dict] = []
+        self.last_history_session: str | None = None
+        self.history_store_error = ""
+        try:
+            self.history_store = HistoryStore()
+        except Exception as exc:
+            self.history_store = None
+            self.history_store_error = str(exc)
         self.setWindowTitle("WiFi Recon Toolkit · Windows")
         self.resize(1360, 900)
         self.setStyleSheet("""
@@ -63,6 +72,7 @@ class MainWindow(QMainWindow):
         self._discovery()
         self._packet()
         self._diagnostics()
+        self._history()
         self.setStatusBar(QStatusBar())
         self.statusBar().showMessage("启动中 · 正在枚举 Windows 网络设备")
         self._refresh_adapters()
@@ -197,6 +207,60 @@ class MainWindow(QMainWindow):
         widget.setLayout(layout)
         self.tabs.addTab(widget, "硬件诊断")
 
+    def _history(self):
+        widget, layout = QWidget(), QVBoxLayout()
+        controls = QHBoxLayout()
+        refresh = QPushButton("刷新历史记录")
+        refresh.clicked.connect(self._refresh_history)
+        controls.addWidget(refresh)
+        controls.addStretch()
+        layout.addLayout(controls)
+        layout.addWidget(QLabel("本地 SQLite AP 历史（按 BSSID 合并，保留首次/最近发现与扫描次数）"))
+        self.history_table = QTableWidget(0, 8)
+        self.history_table.setHorizontalHeaderLabels([
+            "SSID", "BSSID", "RSSI", "信道", "频段", "扫描次数", "首次发现", "最近发现",
+        ])
+        self.history_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.history_table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.history_table)
+        layout.addWidget(QLabel("历史防御性审计发现"))
+        self.history_findings = QTextEdit()
+        self.history_findings.setReadOnly(True)
+        layout.addWidget(self.history_findings)
+        widget.setLayout(layout)
+        self.tabs.addTab(widget, "历史数据库")
+
+    def _refresh_history(self):
+        if not self.history_store:
+            self.history_findings.setPlainText(
+                f"本地历史数据库不可用：{self.history_store_error or '初始化失败'}"
+            )
+            return
+        try:
+            access_points = self.history_store.list_access_points()
+            self.history_table.setRowCount(len(access_points))
+            for index, row in enumerate(access_points):
+                values = [
+                    row.get("ssid"), row.get("bssid"), row.get("last_signal_dbm"),
+                    row.get("last_channel_num"), row.get("band"), row.get("scan_count"),
+                    row.get("first_seen"), row.get("last_seen"),
+                ]
+                for column, value in enumerate(values):
+                    self.history_table.setItem(index, column, QTableWidgetItem(str(value or "")))
+            findings = self.history_store.list_findings()
+            lines = [f"历史审计发现：{len(findings)} 条"]
+            for item in findings:
+                lines.append(
+                    f"{item['severity']} | {item.get('ssid') or ''} | {item['bssid']} | "
+                    f"{item['label']} | {item['advice']} | {item['created_at']}"
+                )
+            self.history_findings.setPlainText("\n".join(lines))
+            self.statusBar().showMessage(
+                f"历史数据库已刷新 · {len(access_points)} 个 BSSID · {len(findings)} 条审计发现"
+            )
+        except Exception as exc:
+            self.history_findings.setPlainText(f"读取历史数据库失败：{exc}")
+
     def _refresh_adapters(self):
         self._async(enumerate_windows_adapters, self._show_adapters)
 
@@ -275,6 +339,20 @@ class MainWindow(QMainWindow):
 
     def _show_scan(self, result):
         rows, raw = result
+        self.latest_scan_rows = [dict(row) for row in rows]
+        adapter = self.adapter_combo.currentData() or {}
+        source = rows[0].get("scan_backend") if rows else (self.backend_combo.currentData() or "unknown")
+        self.last_history_session = None
+        history_warning = ""
+        if self.history_store:
+            try:
+                self.last_history_session = self.history_store.record_scan(
+                    rows, source=source,
+                    adapter_name=str(adapter.get("display_name") or adapter.get("name") or ""),
+                    interface_guid=str(adapter.get("interface_guid") or ""),
+                )
+            except Exception as exc:
+                history_warning = f" · 历史库写入失败：{exc}"
         self.scan_rows = self.ap_inventory.merge_scan(rows)
         self.table.setRowCount(len(self.scan_rows))
         audit_lines = []
@@ -303,11 +381,12 @@ class MainWindow(QMainWindow):
                 )
         self.audit.setPlainText("\n\n".join(audit_lines) or
                                  "被动 Monitor 扫描只读取管理帧元数据，不推断认证/加密配置。")
-        adapter = self.adapter_combo.currentData() or {}
         self.statusBar().showMessage(
             f"扫描结束 · {len(rows)} 个本轮 AP · {len(self.scan_rows)} 个会话 AP · "
-            f"网卡 {adapter.get('display_name', adapter.get('name', '未知'))}"
+            f"网卡 {adapter.get('display_name', adapter.get('name', '未知'))}{history_warning}"
         )
+        if hasattr(self, "history_table"):
+            self._refresh_history()
         self.scan_log.setPlainText(raw)
 
     def _export_scan(self):
