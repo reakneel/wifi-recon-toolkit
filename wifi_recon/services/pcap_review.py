@@ -1,16 +1,106 @@
+"""Npcap/TShark capture and passive 2.4 GHz discovery.
+
+The adapter is matched by its Windows interface GUID, never by an unstable
+TShark numeric index. This module only receives beacon/probe-response metadata.
+"""
 from __future__ import annotations
 
+import ctypes
+import os
+import re
 import shutil
 from pathlib import Path
 
 from wifi_recon.core.commands import run_command
 
 
+MANAGEMENT_FILTER = "wlan.fc.type_subtype == 8 || wlan.fc.type_subtype == 5"
+FIELD_ARGS = [
+    "-T", "fields", "-E", "separator=/t", "-E", "quote=n",
+    "-e", "wlan.fc.type_subtype", "-e", "wlan.ssid", "-e", "wlan.bssid",
+    "-e", "wlan_radio.channel", "-e", "radiotap.dbm_antsignal",
+    "-e", "wlan_radio.frequency",
+]
+
+
 def _tshark_path() -> str:
-    tshark = shutil.which("tshark")
-    if not tshark:
+    path = shutil.which("tshark") or shutil.which("tshark.exe")
+    if not path:
         raise RuntimeError("未找到 TShark。请安装 Wireshark，并将 tshark.exe 加入 PATH。")
-    return tshark
+    return path
+
+
+def _wlanhelper_path() -> str:
+    system_root = os.environ.get("SystemRoot", r"C:\\Windows")
+    candidates = [
+        Path(system_root) / "System32" / "Npcap" / "WlanHelper.exe",
+        Path(system_root) / "SysWOW64" / "Npcap" / "WlanHelper.exe",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    found = shutil.which("WlanHelper.exe") or shutil.which("WlanHelper")
+    if found:
+        return found
+    raise RuntimeError(
+        "未找到 Npcap WlanHelper.exe。请重新安装 Npcap，并确认无线网卡 raw 802.11 / Monitor Mode 组件已启用。"
+    )
+
+
+def _is_admin() -> bool:
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError, OSError):
+        return False
+
+
+def _normal_guid(value: str | None) -> str:
+    return str(value or "").strip().strip("{}").casefold()
+
+
+def parse_capture_interfaces(text: str) -> list[dict]:
+    """Parse TShark -D while preserving the stable NPF GUID."""
+    interfaces = []
+    for line in text.splitlines():
+        match = re.match(r"^\\s*(\\d+)\\.\\s+(.+?)\\s*$", line)
+        if not match:
+            continue
+        name = match.group(2)
+        guid_match = re.search(r"NPF_\\{?([0-9a-fA-F-]{36})\\}?", name, re.I)
+        interfaces.append({
+            "id": int(match.group(1)),
+            "name": name,
+            "interface_path": name.split(" (", 1)[0].strip(),
+            "interface_guid": _normal_guid(guid_match.group(1)) if guid_match else "",
+        })
+    return interfaces
+
+
+def list_capture_interfaces() -> list[dict]:
+    result = run_command([_tshark_path(), "-D"], timeout=30)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr or result.stdout or "无法枚举 Npcap 抓包接口。")
+    interfaces = parse_capture_interfaces(result.stdout)
+    if not interfaces:
+        raise RuntimeError("TShark 未返回抓包接口。请检查 Npcap 驱动服务和安装选项。")
+    return interfaces
+
+
+def match_capture_interface(adapter: dict, interfaces: list[dict] | None = None) -> dict:
+    guid = _normal_guid(adapter.get("interface_guid"))
+    if not guid:
+        raise RuntimeError(
+            f"网卡 {adapter.get('display_name') or adapter.get('description') or '未知'} 没有 Windows Interface GUID，"
+            "无法安全映射到 Npcap 接口。"
+        )
+    available = interfaces if interfaces is not None else list_capture_interfaces()
+    matches = [item for item in available if _normal_guid(item.get("interface_guid")) == guid]
+    if len(matches) != 1:
+        raise RuntimeError(
+            f"未能将真实网卡 GUID {guid} 唯一映射到 Npcap 接口（匹配 {len(matches)} 个）。"
+            "请检查 Npcap 安装和设备驱动；程序不会猜测 TShark 接口编号。"
+        )
+    return matches[0]
 
 
 def review_capture(path):
@@ -20,98 +110,139 @@ def review_capture(path):
     return result.stdout or result.stderr or "文件已读取，但没有可显示的协议统计。"
 
 
-def parse_capture_interfaces(text):
-    """Parse `tshark -D` output while preserving interface IDs for selection."""
-    import re
-    interfaces = []
-    for line in text.splitlines():
-        match = re.match(r"^\s*(\d+)\.\s+(.+?)\s*$", line)
-        if match:
-            interfaces.append({"id": int(match.group(1)), "name": match.group(2)})
-    return interfaces
-
-
-def list_capture_interfaces():
-    """List Npcap/TShark capture interfaces; does not start a capture."""
-    result = run_command([_tshark_path(), "-D"], timeout=30)
-    if result.returncode != 0:
-        raise RuntimeError(result.stderr or result.stdout or "无法枚举抓包接口")
-    interfaces = parse_capture_interfaces(result.stdout)
-    if not interfaces:
-        raise RuntimeError("TShark 未返回抓包接口。请检查 Npcap 服务及安装选项。")
-    return interfaces
-
-
-def capture_passive_80211(interface_id: int, output_path: str, duration_seconds: int = 30):
-    """Capture passively in monitor mode; no channel hopping, injection, or transmission."""
-    if not isinstance(interface_id, int) or interface_id < 1:
-        raise ValueError("抓包接口编号无效，请重新枚举接口。")
-    if not 5 <= int(duration_seconds) <= 300:
-        raise ValueError("抓包时长必须在 5–300 秒之间。")
-    target = Path(output_path).expanduser().resolve()
-    if target.suffix.lower() not in {".pcap", ".pcapng"}:
-        raise ValueError("输出文件扩展名必须为 .pcap 或 .pcapng。")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    args = [
-        _tshark_path(), "-i", str(interface_id), "-I",
-        "-a", f"duration:{int(duration_seconds)}", "-w", str(target),
-    ]
-    result = run_command(args, timeout=int(duration_seconds) + 45)
-    if result.returncode != 0:
-        details = result.stderr or result.stdout or "TShark 未能完成抓包。"
-        raise RuntimeError(
-            "被动监听启动/抓包失败。请确认已选择 AR9271 对应接口、以管理员身份运行、"
-            "Npcap 已安装并启用 raw 802.11/monitor 支持，以及 Windows 驱动允许 Monitor Mode。\n" + details
-        )
-    if not target.exists() or target.stat().st_size <= 24:
-        raise RuntimeError("抓包命令已结束，但输出文件为空或不完整；请检查接口和驱动支持。")
-    return summarize_80211_capture(str(target))
-
-
-def parse_80211_rows(text: str):
-    """Parse tab-separated TShark fields for beacon and probe-response frames."""
-    records = {}
+def parse_80211_rows(text: str) -> dict:
+    """Parse Beacon / Probe Response fields from one channel capture."""
+    records: dict[tuple[str, str], dict] = {}
     frame_count = 0
     for line in text.splitlines():
-        fields = line.split("\t")
+        fields = line.split("\\t")
         fields += [""] * (6 - len(fields))
-        subtype, ssid, bssid, channel, signal, _frequency = fields[:6]
-        if not subtype:
+        subtype, ssid, bssid, channel, signal, frequency = fields[:6]
+        try:
+            subtype_value = int(subtype, 0)
+        except (TypeError, ValueError):
+            continue
+        if subtype_value not in (0x0008, 0x0005):
             continue
         frame_count += 1
-        key = (bssid.lower(), ssid, channel)
+        key = (bssid.casefold(), ssid)
         record = records.setdefault(key, {
-            "ssid": ssid or "<隐藏 SSID>", "bssid": bssid or "未知",
-            "channel": channel or "未知", "signal_dbm": signal or "未知",
-            "beacon_count": 0, "probe_response_count": 0,
+            "ssid": ssid or "<隐藏 SSID>",
+            "bssid": bssid.casefold() or "未知",
+            "channel": channel or "未知",
+            "frequency_mhz": frequency or "",
+            "signal_dbm": None,
+            "beacon_count": 0,
+            "probe_response_count": 0,
+            "signal_samples_dbm": [],
         })
-        if subtype == "0x0008":
+        if subtype_value == 0x0008:
             record["beacon_count"] += 1
-        elif subtype == "0x0005":
+        else:
             record["probe_response_count"] += 1
-        if signal:
-            record["signal_dbm"] = signal
+        if channel:
+            record["channel"] = channel
+        if frequency:
+            record["frequency_mhz"] = frequency
+        try:
+            signal_value = int(signal)
+        except (TypeError, ValueError):
+            signal_value = None
+        if signal_value is not None:
+            record["signal_dbm"] = signal_value
+            record["signal_samples_dbm"].append(signal_value)
     return {"frame_count": frame_count, "networks": list(records.values())}
 
 
-def summarize_80211_capture(path: str):
-    """Extract only passive beacon/probe-response metadata from an existing capture."""
-    display_filter = "wlan.fc.type_subtype == 8 || wlan.fc.type_subtype == 5"
+def _capture_channel(interface_path: str, channel: int, dwell_seconds: float) -> dict:
     args = [
-        _tshark_path(), "-r", path, "-Y", display_filter, "-T", "fields",
-        "-E", "separator=/t", "-E", "quote=n",
-        "-e", "wlan.fc.type_subtype", "-e", "wlan.ssid", "-e", "wlan.bssid",
-        "-e", "wlan_radio.channel", "-e", "radiotap.dbm_antsignal", "-e", "wlan_radio.frequency",
+        _tshark_path(), "-I", "-i", interface_path,
+        "-a", f"duration:{dwell_seconds:g}",
+        "-Y", MANAGEMENT_FILTER, *FIELD_ARGS,
     ]
-    result = run_command(args, timeout=90)
+    result = run_command(args, timeout=int(dwell_seconds) + 20)
     if result.returncode != 0:
-        raise RuntimeError(result.stderr or "无法解析 802.11 管理帧。")
+        detail = result.stderr or result.stdout or "TShark 采集失败。"
+        raise RuntimeError(f"信道 {channel} 被动采集失败：{detail}")
     parsed = parse_80211_rows(result.stdout)
-    if parsed["frame_count"] == 0:
-        parsed["message"] = (
-            "未解析到 Beacon / Probe Response 管理帧。可能原因：接口并未真正进入 Monitor Mode、"
-            "当前信道没有可见广播、驱动/Npcap 仅输出以太网帧，或附近无线活动较少。"
-        )
-    else:
-        parsed["message"] = "已解析被动管理帧；结果仅反映本次监听时长和当前信道可见的广播信息。"
+    for row in parsed["networks"]:
+        row["channel"] = row.get("channel") or str(channel)
     return parsed
+
+
+def scan_monitor_adapter(adapter: dict, channels=range(1, 14), dwell_seconds: float = 1.5) -> tuple[list[dict], str]:
+    """Passively sweep 2.4 GHz channels using the selected physical adapter."""
+    if not _is_admin():
+        raise RuntimeError("Npcap Monitor Mode 需要管理员权限。请以管理员身份启动本程序后重试。")
+    if not 0.5 <= float(dwell_seconds) <= 10:
+        raise ValueError("每个信道的监听时长必须在 0.5–10 秒之间。")
+    helper = _wlanhelper_path()
+    interface = match_capture_interface(adapter)
+    guid = _normal_guid(adapter.get("interface_guid"))
+
+    modes = run_command([helper, guid, "modes"], timeout=10)
+    if modes.returncode != 0:
+        raise RuntimeError(modes.stderr or modes.stdout or "无法读取网卡支持的工作模式。")
+    if "monitor" not in (modes.stdout + modes.stderr).casefold():
+        raise RuntimeError(
+            f"网卡 {adapter.get('display_name')} 的驱动没有向 Npcap 暴露 Monitor Mode。"
+            "这与芯片组理论能力不同；请检查实际 Windows 驱动和 Npcap raw 802.11 安装选项。"
+        )
+
+    mode = run_command([helper, guid, "mode", "monitor"], timeout=15)
+    if mode.returncode != 0:
+        raise RuntimeError(
+            "无法将所选网卡切换到 Monitor Mode。请确认管理员权限、Npcap 驱动和网卡驱动。\n"
+            + (mode.stderr or mode.stdout)
+        )
+    verified_mode = run_command([helper, guid, "mode"], timeout=10)
+    if verified_mode.returncode != 0 or "monitor" not in (verified_mode.stdout + verified_mode.stderr).casefold():
+        raise RuntimeError("WlanHelper 未能确认网卡已进入 Monitor Mode；已停止扫描，避免输出伪造结果。")
+
+    combined: dict[tuple[str, str], dict] = {}
+    log = [
+        f"物理网卡：{adapter.get('name') or '(无 Windows 连接名称)'}",
+        f"设备描述：{adapter.get('description') or adapter.get('display_name')}",
+        f"Interface GUID：{guid}",
+        f"Npcap 接口：{interface['interface_path']}",
+        "后端：Npcap/TShark · Monitor Mode · 2.4 GHz 被动信道扫描",
+    ]
+    for channel in channels:
+        channel_result = run_command([helper, guid, "channel", str(int(channel))], timeout=10)
+        if channel_result.returncode != 0:
+            raise RuntimeError(
+                f"无法将 AR9271 调到信道 {channel}。驱动/监管域可能不支持该信道。\n"
+                + (channel_result.stderr or channel_result.stdout)
+            )
+        parsed = _capture_channel(interface["interface_path"], int(channel), float(dwell_seconds))
+        log.append(f"信道 {channel}: {parsed['frame_count']} 个 Beacon/Probe Response")
+        for row in parsed["networks"]:
+            key = (row["bssid"], row["ssid"])
+            current = combined.get(key)
+            if current is None:
+                combined[key] = row
+            else:
+                current["beacon_count"] += row["beacon_count"]
+                current["probe_response_count"] += row["probe_response_count"]
+                current["signal_samples_dbm"].extend(row["signal_samples_dbm"])
+                if row["signal_dbm"] is not None:
+                    current["signal_dbm"] = row["signal_dbm"]
+                current["channel"] = row["channel"]
+
+    rows = sorted(combined.values(), key=lambda row: (row["ssid"].casefold(), row["bssid"]))
+    for row in rows:
+        samples = row.pop("signal_samples_dbm", [])
+        row["signal_sample_count"] = len(samples)
+        row["signal_average_dbm"] = round(sum(samples) / len(samples), 1) if samples else None
+        row["signal_minimum_dbm"] = min(samples) if samples else None
+        row["signal_maximum_dbm"] = max(samples) if samples else None
+        row["signal"] = f"{row['signal_dbm']} dBm" if row["signal_dbm"] is not None else "未知"
+        row["channel_num"] = int(row["channel"]) if str(row["channel"]).isdigit() else None
+        row["band"] = "2.4 GHz"
+        row["authentication"] = "被动扫描不采集认证信息"
+        row["encryption"] = "被动扫描不采集加密信息"
+        row["scan_backend"] = "npcap-monitor"
+    log.append(f"扫描结束：发现 {len(rows)} 个唯一 BSSID。")
+    if not rows:
+        log.append("本次没有接收到 Beacon/Probe Response。此结果是 0 AP 观测，不会伪造网络；请检查信道、驱动和 Npcap raw 802.11。")
+    return rows, "\\n".join(log)
