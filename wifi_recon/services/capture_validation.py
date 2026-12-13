@@ -1,7 +1,6 @@
 """Explicit Npcap/TShark preflight and passive-capture evidence assessment."""
 from __future__ import annotations
 
-import ctypes
 import re
 
 from wifi_recon.core.commands import run_command
