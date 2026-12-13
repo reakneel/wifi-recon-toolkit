@@ -1,7 +1,6 @@
 import unittest
 from unittest.mock import patch
 
-from wifi_recon.core.commands import CommandResult
 from wifi_recon.services.pcap_review import (
     match_capture_interface, parse_80211_rows, parse_capture_interfaces,
 )
@@ -115,35 +114,33 @@ class WindowsWifiParserTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "没有对应的 Windows WLAN 托管接口"):
             scan_wifi({"name": "Wi-Fi", "is_wireless": True}, backend="managed")
 
-    @patch("wifi_recon.services.windows_wifi.time.sleep")
-    @patch("wifi_recon.services.windows_wifi.run_command")
-    def test_managed_scan_triggers_fresh_scan_on_selected_interface(self, run, _sleep):
+    @patch("wifi_recon.services.windows_wifi._check_wlan_service")
+    @patch("wifi_recon.services.windows_wifi.scan_managed_interface")
+    def test_managed_scan_uses_native_api_for_selected_guid(self, scan, _service):
         from wifi_recon.services.windows_wifi import _scan_managed
-        run.side_effect = [
-            CommandResult(["sc.exe"], 0, "STATE : 4 RUNNING", ""),
-            CommandResult(["netsh"], 0, "Scan initiated.", ""),
-            CommandResult(["netsh"], 0, NETSH_NETWORKS, ""),
-        ]
+        scan.return_value = [{
+            "ssid": "Cafe", "bssid": "aa:bb:cc:dd:ee:01",
+            "signal": "-48 dBm", "channel_num": 6,
+        }]
         adapter = {"name": "Wi-Fi", "interface_guid": "11111111-1111-1111-1111-111111111111"}
         interface = {"name": "Wi-Fi", "guid": "11111111-1111-1111-1111-111111111111"}
         rows, raw = _scan_managed(adapter, interface)
-        self.assertEqual(len(rows), 2)
-        self.assertTrue(all(row["scan_backend"] == "windows-wlan" for row in rows))
-        self.assertIn("interface=Wi-Fi", run.call_args_list[1].args[0])
-        self.assertIn("发现 2 个 BSSID", raw)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["scan_backend"], "windows-wlan-native")
+        self.assertEqual(rows[0]["interface_name"], "Wi-Fi")
+        scan.assert_called_once_with("11111111-1111-1111-1111-111111111111", timeout_seconds=8.0)
+        self.assertIn("扫描完成通知已收到", raw)
 
-    @patch("wifi_recon.services.windows_wifi.time.sleep")
-    @patch("wifi_recon.services.windows_wifi.run_command")
-    def test_managed_scan_reports_real_zero_network_result(self, run, _sleep):
+    @patch("wifi_recon.services.windows_wifi._check_wlan_service")
+    @patch("wifi_recon.services.windows_wifi.scan_managed_interface", return_value=[])
+    def test_managed_scan_reports_native_empty_bss_list_without_fake_rows(self, _scan, _service):
         from wifi_recon.services.windows_wifi import _scan_managed
-        run.side_effect = [
-            CommandResult(["sc.exe"], 0, "STATE : 4 RUNNING", ""),
-            CommandResult(["netsh"], 0, "Scan initiated.", ""),
-            CommandResult(["netsh"], 0, "There are 0 networks currently visible.", ""),
-        ]
-        rows, raw = _scan_managed({"name": "Wi-Fi"}, {"name": "Wi-Fi"}, poll_attempts=1)
+        rows, raw = _scan_managed(
+            {"name": "Wi-Fi", "interface_guid": "11111111-1111-1111-1111-111111111111"},
+            {"name": "Wi-Fi", "guid": "11111111-1111-1111-1111-111111111111"},
+        )
         self.assertEqual(rows, [])
-        self.assertIn("发现 0 个 BSSID", raw)
+        self.assertIn("本轮 BSS 列表为空", raw)
 
     @patch("wifi_recon.services.windows_wifi.find_managed_interface")
     def test_disabled_adapter_is_rejected_before_scan(self, find):
