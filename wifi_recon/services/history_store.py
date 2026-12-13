@@ -122,6 +122,30 @@ class HistoryStore:
                 CREATE INDEX IF NOT EXISTS idx_geo_observations_session
                     ON geo_observations(session_id);
             """)
+            # Existing users may have a database created by an earlier build.
+            # CREATE TABLE IF NOT EXISTS does not add columns to old tables.
+            migrations = {
+                "scan_sessions": {
+                    "adapter_name": "TEXT NOT NULL DEFAULT ''",
+                    "interface_guid": "TEXT NOT NULL DEFAULT ''",
+                    "ap_count": "INTEGER NOT NULL DEFAULT 0",
+                },
+                "access_points": {
+                    "last_link_quality_pct": "INTEGER",
+                    "last_session_id": "TEXT",
+                },
+                "scan_observations": {
+                    "link_quality_pct": "INTEGER",
+                    "scan_backend": "TEXT NOT NULL DEFAULT ''",
+                },
+            }
+            for table, columns in migrations.items():
+                existing = {
+                    row[1] for row in db.execute(f"PRAGMA table_info({table})").fetchall()
+                }
+                for column, definition in columns.items():
+                    if column not in existing:
+                        db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
     def record_scan(
         self,
