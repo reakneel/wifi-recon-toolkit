@@ -17,6 +17,39 @@ ADAPTER = {
 
 
 class MonitorScanTests(unittest.TestCase):
+    @patch("wifi_recon.services.pcap_review._npcap_dot11_support", return_value=True)
+    @patch("wifi_recon.services.pcap_review._tshark_path", return_value="tshark.exe")
+    @patch("wifi_recon.services.pcap_review.run_command")
+    def test_npcap_raw_runtime_requires_running_service_and_npcap_library(self, run, _tshark, _dot11):
+        from wifi_recon.services.pcap_review import _require_npcap_raw_80211
+        run.side_effect = [
+            CommandResult(["sc.exe"], 0, "STATE : 4 RUNNING", ""),
+            CommandResult(["tshark.exe", "-v"], 0, "TShark 4.4.0\nNpcap version 1.80", ""),
+        ]
+        notes = _require_npcap_raw_80211()
+        self.assertIn("Npcap version 1.80", notes[0])
+
+    @patch("wifi_recon.services.pcap_review._npcap_dot11_support", return_value=False)
+    @patch("wifi_recon.services.pcap_review.run_command")
+    def test_npcap_raw_support_disabled_is_a_hard_failure(self, run, _dot11):
+        from wifi_recon.services.pcap_review import _require_npcap_raw_80211
+        with self.assertRaisesRegex(RuntimeError, "Dot11Support 安装选项为关闭"):
+            _require_npcap_raw_80211()
+        run.assert_not_called()
+
+    @patch("wifi_recon.services.pcap_review._npcap_dot11_support", return_value=True)
+    @patch("wifi_recon.services.pcap_review._tshark_path", return_value="tshark.exe")
+    @patch("wifi_recon.services.pcap_review.run_command")
+    def test_winp_cap_library_is_not_accepted_as_npcap(self, run, _tshark, _dot11):
+        from wifi_recon.services.pcap_review import _require_npcap_raw_80211
+        run.side_effect = [
+            CommandResult(["sc.exe"], 0, "STATE : 4 RUNNING", ""),
+            CommandResult(["tshark.exe", "-v"], 0, "WinPcap version 4.1.3", ""),
+        ]
+        with self.assertRaisesRegex(RuntimeError, "没有报告正在使用 Npcap"):
+            _require_npcap_raw_80211()
+
+
     @patch("wifi_recon.services.pcap_review._tshark_path", return_value="tshark.exe")
     @patch("wifi_recon.services.pcap_review._wlanhelper_path", return_value="WlanHelper.exe")
     @patch("wifi_recon.services.pcap_review.match_capture_interface")
