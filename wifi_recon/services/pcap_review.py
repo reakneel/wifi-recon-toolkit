@@ -289,7 +289,7 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 15), dwell_seconds: fl
         # returned success. Read the driver state back before starting capture.
         channel_state = run_command([helper, guid, "channel"], timeout=10)
         channel_text = (channel_state.stdout + " " + channel_state.stderr).strip()
-        channel_match = re.search(r"(?<!\\d)(\\d{1,3})(?!\\d)", channel_text)
+        channel_match = re.search(r"(?<!\d)(\d{1,3})(?!\d)", channel_text)
         actual_channel = int(channel_match.group(1)) if channel_match else None
         if channel_state.returncode != 0 or actual_channel != int(channel):
             log.append(
