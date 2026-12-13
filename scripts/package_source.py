@@ -1,7 +1,6 @@
 """Build a clean, reproducible source ZIP for Windows local acceptance."""
 from __future__ import annotations
 
-import re
 import zipfile
 from pathlib import Path
 
@@ -47,9 +46,6 @@ def source_files():
 
 
 def main() -> Path:
-    project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    match = re.search(r'version\s*=\s*"([^"]+)"', project)
-    version = match.group(1) if match else "dev"
     output_dir = ROOT / "dist"
     output_dir.mkdir(exist_ok=True)
     output = output_dir / "wifi-recon-toolkit-hardware-first-source.zip"
