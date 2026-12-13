@@ -84,6 +84,13 @@ class CaptureInterfaceTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "回读不一致"):
                     capture_passive_80211(interface, str(Path(directory) / "capture.pcapng"), 5, 6)
 
+    def test_passive_beacon_fields_include_decoded_security_metadata(self):
+        raw = "0x0008\\tOffice\\taa:bb:cc:dd:ee:ff\\t6\\t-48\\t2437\\t1\\t2\\t4\\t4\\t\\t\\t"
+        parsed = parse_80211_rows(raw)
+        self.assertEqual(parsed["frame_count"], 1)
+        self.assertEqual(parsed["networks"][0]["authentication"], "WPA2-Personal")
+        self.assertEqual(parsed["networks"][0]["encryption"], "CCMP")
+
     def test_capture_duration_is_bounded(self):
         with self.assertRaises(ValueError):
             capture_passive_80211(1, "capture.pcapng", 2)
