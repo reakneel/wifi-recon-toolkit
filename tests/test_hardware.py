@@ -57,6 +57,16 @@ PAYLOAD = {
             "source": "Get-PnpDevice",
         }
     ],
+    "pnp_drivers": [
+        {
+            "device_id": "USB\\\\VID_0CF3&PID_9271",
+            "driver_name": "Qualcomm Atheros AR9271 Wireless Network Adapter",
+            "driver_version": "10.0.0.355",
+            "driver_provider": "Qualcomm Atheros Communications Inc.",
+            "driver_date": "2021-03-15",
+            "driver_inf": "netathrx.inf",
+        }
+    ],
 }
 
 
@@ -76,6 +86,9 @@ class HardwareInventoryTests(unittest.TestCase):
         self.assertTrue(ar["is_wireless"])
         self.assertTrue(ar["is_physical"])
         self.assertEqual(ar["pnp_status"], "Error")
+        self.assertEqual(ar["driver_version"], "10.0.0.355")
+        self.assertEqual(ar["driver_provider"], "Qualcomm Atheros Communications Inc.")
+        self.assertIn("Win32_PnPSignedDriver", ar["sources"])
 
     def test_accepts_json_payload(self):
         rows = parse_windows_adapter_inventory(json.dumps(PAYLOAD))
