@@ -151,7 +151,7 @@ def _check_wlan_service() -> None:
         )
 
 
-def _scan_managed(adapter: dict, interface: dict) -> tuple[list[dict], str]:
+def _scan_managed(adapter: dict, interface: dict, poll_attempts: int = 12) -> tuple[list[dict], str]:
     _check_wlan_service()
     name = str(interface.get("name") or adapter.get("name") or "").strip()
     if not name:
@@ -166,9 +166,10 @@ def _scan_managed(adapter: dict, interface: dict) -> tuple[list[dict], str]:
     # WLAN scan is asynchronous. Poll the same interface's BSSID list rather
     # than returning the previous cache immediately after "Scan initiated".
     time.sleep(2)  # avoid treating the pre-scan WLAN cache as a fresh result
-    deadline = time.monotonic() + 12
+    if not 1 <= int(poll_attempts) <= 30:
+        raise ValueError("WLAN 扫描轮询次数必须在 1–30 之间。")
     rows: list[dict] = []
-    while True:
+    for attempt in range(int(poll_attempts)):
         result = run_command([
             "netsh", "wlan", "show", "networks", "mode=bssid", f"interface={name}",
         ], timeout=20)
@@ -178,7 +179,7 @@ def _scan_managed(adapter: dict, interface: dict) -> tuple[list[dict], str]:
             )
         raw = result.stdout
         rows = parse_networks(raw)
-        if rows or time.monotonic() >= deadline:
+        if rows or attempt == int(poll_attempts) - 1:
             break
         time.sleep(1)
 
