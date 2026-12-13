@@ -133,11 +133,13 @@ def find_managed_interface(adapter: dict, interfaces: list[dict] | None = None) 
         interfaces = parse_managed_interfaces(result.stdout)
     guid = _normal_guid(adapter.get("interface_guid"))
     name = str(adapter.get("name") or "").casefold()
-    matches = [
-        item for item in interfaces
-        if (guid and item.get("guid") == guid) or
-           (name and str(item.get("name") or "").casefold() == name)
-    ]
+    if guid:
+        matches = [item for item in interfaces if item.get("guid") == guid]
+    else:
+        matches = [
+            item for item in interfaces
+            if name and str(item.get("name") or "").casefold() == name
+        ]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -202,7 +204,7 @@ def scan_wifi(adapter: dict | None = None, backend: str = "auto",
         candidates = [item for item in enumerate_windows_adapters()
                       if item.get("is_wireless") and item.get("is_physical") is not False]
         if not candidates:
-            raise RuntimeError("没有枚举到物理无线网卡。请先刷新真实网卡清单并检查驱动/设备管理器。")
+            raise RuntimeError("没有枚举到可用的无线网卡。请先刷新真实网卡清单并检查驱动/设备管理器。")
         adapter = candidates[0]
 
     if not adapter.get("is_wireless", True):
