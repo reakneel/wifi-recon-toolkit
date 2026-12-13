@@ -1,7 +1,7 @@
 import unittest
 
 from wifi_recon.core.security_audit import (
-    audit_security, parse_security_information_elements, parse_tshark_security_fields,
+    audit_security, parse_security_information_elements, parse_tshark_security_fields, parse_tshark_security_fields,
 )
 
 
@@ -101,6 +101,14 @@ class SecurityAuditTests(unittest.TestCase):
         self.assertEqual(legacy["authentication"], "Legacy Privacy")
         self.assertEqual(audit_security(opened["authentication"], opened["encryption"])["level"], "HIGH")
         self.assertEqual(audit_security(legacy["authentication"], legacy["encryption"])["level"], "MEDIUM")
+
+    def test_tshark_security_fields_decode_wpa3_transition_and_privacy(self):
+        result = parse_tshark_security_fields("1", "2,8", "4", "4", "", "", "")
+        self.assertEqual(result["authentication"], "WPA2/WPA3 Transition")
+        self.assertEqual(result["encryption"], "CCMP")
+        opened = parse_tshark_security_fields("0", "", "", "", "", "", "")
+        self.assertEqual(opened["authentication"], "Open")
+        self.assertEqual(opened["encryption"], "None")
 
     def test_malformed_ie_is_not_treated_as_open(self):
         result = parse_security_information_elements(bytes([48, 20, 1, 0]), privacy_enabled=True)
