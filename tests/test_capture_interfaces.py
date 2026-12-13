@@ -72,6 +72,7 @@ class CaptureInterfaceTests(unittest.TestCase):
     ):
         from wifi_recon.core.commands import CommandResult
         run.side_effect = [
+            CommandResult(["WlanHelper"], 0, "managed, monitor", ""),
             CommandResult(["WlanHelper"], 0, "monitor", ""),
             CommandResult(["WlanHelper"], 0, "monitor", ""),
             CommandResult(["WlanHelper"], 0, "Success", ""),
