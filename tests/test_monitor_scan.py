@@ -48,7 +48,8 @@ class MonitorScanTests(unittest.TestCase):
             self.fail(f"Unexpected command: {args}")
 
         run.side_effect = command
-        rows, log = scan_monitor_adapter(ADAPTER, channels=[6], dwell_seconds=1.0)
+        with patch("wifi_recon.services.pcap_review._require_npcap_raw_80211", return_value=[]):
+            rows, log = scan_monitor_adapter(ADAPTER, channels=[6], dwell_seconds=1.0)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["ssid"], "Cafe")
         self.assertEqual(rows[0]["bssid"], "aa:bb:cc:dd:ee:01")
@@ -76,8 +77,9 @@ class MonitorScanTests(unittest.TestCase):
     ):
         match.return_value = {"interface_path": r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222}"}
         run.return_value = CommandResult(["WlanHelper.exe"], 0, "managed", "")
-        with self.assertRaisesRegex(RuntimeError, "没有向 Npcap 暴露 Monitor Mode"):
-            scan_monitor_adapter(ADAPTER, channels=[6], dwell_seconds=1.0)
+        with patch("wifi_recon.services.pcap_review._require_npcap_raw_80211", return_value=[]):
+            with self.assertRaisesRegex(RuntimeError, "没有向 Npcap 暴露 Monitor Mode"):
+                scan_monitor_adapter(ADAPTER, channels=[6], dwell_seconds=1.0)
 
 
 if __name__ == "__main__":
