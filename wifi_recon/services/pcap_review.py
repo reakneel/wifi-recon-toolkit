@@ -181,6 +181,9 @@ def parse_80211_rows(text: str) -> dict:
             "ssid": ssid or "<隐藏 SSID>",
             "bssid": bssid.casefold() or "未知",
             "channel": channel or "未知",
+            "channel_num": int(channel) if channel.isdigit() else None,
+            "band": ("2.4 GHz" if channel.isdigit() and 1 <= int(channel) <= 14 else
+                     "5 GHz/6 GHz" if channel.isdigit() else "未知"),
             "frequency_mhz": frequency or "",
             "signal_dbm": None,
             "beacon_count": 0,
@@ -193,6 +196,9 @@ def parse_80211_rows(text: str) -> dict:
             record["probe_response_count"] += 1
         if channel:
             record["channel"] = channel
+            record["channel_num"] = int(channel) if channel.isdigit() else None
+            record["band"] = ("2.4 GHz" if channel.isdigit() and 1 <= int(channel) <= 14 else
+                              "5 GHz/6 GHz" if channel.isdigit() else "未知")
         if frequency:
             record["frequency_mhz"] = frequency
         try:
