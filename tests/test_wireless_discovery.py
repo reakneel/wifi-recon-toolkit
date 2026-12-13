@@ -192,7 +192,7 @@ class WindowsWifiParserTests(unittest.TestCase):
             {"name": "Wi-Fi", "guid": "11111111-1111-1111-1111-111111111111"},
         )
         self.assertEqual(rows, [])
-        self.assertIn("本轮 BSS 列表为空", raw)
+        self.assertIn("没有新的 BSS 观测", raw)
 
     def test_unknown_physical_adapter_is_rejected_before_scan(self):
         with self.assertRaisesRegex(RuntimeError, "物理硬件身份未通过"):
