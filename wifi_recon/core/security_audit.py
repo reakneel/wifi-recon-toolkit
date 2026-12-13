@@ -228,7 +228,10 @@ def parse_tshark_security_fields(
         | _suite_type_values(wpa_group_value, CIPHER_NAMES)
     )
     ciphers = rsn_ciphers | wpa_ciphers
-    rsn_present = bool(rsn_akms or rsn_ciphers or str(rsn_akm_value or "").strip())
+    rsn_present = bool(
+        rsn_akms or rsn_ciphers or str(rsn_akm_value or "").strip()
+        or str(rsn_version_value or "").strip()
+    )
     wpa_present = bool(wpa_akms or wpa_ciphers or str(wpa_akm_value or "").strip())
     cipher_names = sorted({CIPHER_NAMES.get(value, f"Cipher-{value}") for value in ciphers})
 
