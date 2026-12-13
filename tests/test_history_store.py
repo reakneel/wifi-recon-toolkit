@@ -1,0 +1,114 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from wifi_recon.services.history_store import HistoryStore
+
+
+class HistoryStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "history.sqlite3"
+        self.store = HistoryStore(self.path)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_persists_ap_by_bssid_and_increments_scan_count_once_per_scan(self):
+        first_rows = [
+            {
+                "ssid": "Lab", "bssid": "AA-BB-CC-DD-EE-01",
+                "signal_dbm": -62, "channel_num": 6, "band": "2.4 GHz",
+                "authentication": "WPA2-Personal", "encryption": "CCMP",
+                "scan_backend": "windows-wlan-native",
+            },
+            {
+                "ssid": "Lab", "bssid": "aa:bb:cc:dd:ee:01",
+                "signal_dbm": -48, "channel_num": 6, "band": "2.4 GHz",
+                "authentication": "WPA2-Personal", "encryption": "CCMP",
+                "scan_backend": "windows-wlan-native",
+            },
+        ]
+        first_session = self.store.record_scan(first_rows, source="windows-wlan-native")
+        row = self.store.list_access_points()[0]
+        self.assertEqual(row["bssid"], "aa:bb:cc:dd:ee:01")
+        self.assertEqual(row["scan_count"], 1)
+        self.assertEqual(row["last_signal_dbm"], -48)
+        first_seen = row["first_seen"]
+
+        second_session = self.store.record_scan([{
+            "ssid": "Lab-Updated", "bssid": "aa:bb:cc:dd:ee:01",
+            "signal_dbm": -51, "channel_num": 11, "band": "2.4 GHz",
+            "authentication": "WPA2-Personal", "encryption": "CCMP",
+        }], source="npcap-monitor")
+        row = self.store.list_access_points()[0]
+        self.assertEqual(row["scan_count"], 2)
+        self.assertEqual(row["first_seen"], first_seen)
+        self.assertGreaterEqual(row["last_seen"], first_seen)
+        self.assertEqual(row["ssid"], "Lab-Updated")
+        self.assertEqual(len(self.store.list_observations(first_session)), 1)
+        self.assertEqual(len(self.store.list_observations(second_session)), 1)
+
+    def test_open_wep_and_legacy_privacy_findings_are_recorded_conservatively(self):
+        self.store.record_scan([
+            {"ssid": "Open", "bssid": "00:11:22:33:44:01", "authentication": "Open", "encryption": "None"},
+            {"ssid": "WEP", "bssid": "00:11:22:33:44:02", "authentication": "WEP", "encryption": "WEP40"},
+            {"ssid": "Legacy", "bssid": "00:11:22:33:44:03", "authentication": "Legacy Privacy", "encryption": "Unknown"},
+            {"ssid": "Unknown", "bssid": "00:11:22:33:44:04", "authentication": "Unknown", "encryption": "Unknown"},
+        ])
+        findings = self.store.list_findings()
+        levels = {item["ssid"]: item["severity"] for item in findings}
+        self.assertEqual(levels["Open"], "HIGH")
+        self.assertEqual(levels["WEP"], "CRITICAL")
+        self.assertEqual(levels["Legacy"], "MEDIUM")
+        self.assertNotIn("Unknown", levels)
+
+    def test_empty_scan_is_recorded_but_bssidless_rows_do_not_create_fake_assets(self):
+        session = self.store.record_scan([
+            {"ssid": "no-bssid", "bssid": "", "authentication": "Open"},
+        ], source="empty-scan")
+        self.assertEqual(self.store.list_access_points(), [])
+        self.assertEqual(self.store.list_sessions()[0]["id"], session)
+        self.assertEqual(self.store.list_sessions()[0]["ap_count"], 0)
+
+    def test_geotag_reassociation_reuses_session_and_replaces_coordinates(self):
+        rows = [{
+            "ssid": "Survey", "bssid": "aa:bb:cc:dd:ee:ff",
+            "signal_dbm": -47, "channel_num": 1, "band": "2.4 GHz",
+        }]
+        session = self.store.record_scan(rows)
+        devices = [{
+            "name": "Nearby BLE sensor", "address": "AA:BB:CC:DD:EE:10",
+            "rssi": -72, "service_uuids": ["180F"],
+        }]
+        self.store.record_geolocated_scan(
+            rows, {"latitude": 35.6, "longitude": 139.7, "observed_at": "2026-12-14T00:00:00Z"},
+            devices, session,
+        )
+        self.store.record_geolocated_scan(
+            rows, {"latitude": 35.7, "longitude": 139.8, "observed_at": "2026-12-14T00:01:00Z"},
+            devices, session,
+        )
+        geo = self.store.list_geo_observations(session)
+        self.assertEqual(len(geo), 2)
+        self.assertEqual(geo[0]["longitude"], 139.8)
+        self.assertEqual(geo[0]["properties"]["feature_type"], "wifi_ap")
+        self.assertEqual(geo[1]["properties"]["feature_type"], "bluetooth_le_device")
+        self.assertEqual(self.store.list_access_points()[0]["scan_count"], 1)
+
+    def test_invalid_gps_coordinates_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "坐标"):
+            self.store.record_geolocated_scan(
+                [], {"latitude": 95, "longitude": 0}
+            )
+
+    def test_database_file_can_be_removed_after_operations(self):
+        self.store.record_scan([])
+        self.assertTrue(self.path.exists())
+        # _connect closes every connection; Windows can remove the DB immediately.
+        self.path.unlink()
+        self.assertFalse(self.path.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
