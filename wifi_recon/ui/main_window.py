@@ -703,10 +703,18 @@ class MainWindow(QMainWindow):
                 f"Beacon {item['beacon_count']} · Probe Response {item['probe_response_count']}"
             )
         signal = result.get("signal_summary", {})
+        average = signal.get("average_dbm")
+        if average is None:
+            signal_visual = "无可用 Radiotap RSSI 样本；不推测信号强度。"
+        else:
+            meter = "▰" * max(0, min(20, round((float(average) + 100) / 70 * 20)))
+            signal_visual = f"RSSI 相对刻度：{meter} · 平均 {average} dBm（仅用于本次样本比较）"
         lines.extend([
             "", "=== Radiotap RSSI 摘要 ===",
-            f"样本数：{signal.get('sample_count', 0)} · 平均：{signal.get('average_dbm')} dBm · "
-            f"范围：{signal.get('minimum_dbm')} 至 {signal.get('maximum_dbm')} dBm",
+            f"样本数：{signal.get('sample_count', 0)} · 平均：{average if average is not None else '未知'} dBm · "
+            f"范围：{signal.get('minimum_dbm') if signal.get('minimum_dbm') is not None else '未知'} 至 "
+            f"{signal.get('maximum_dbm') if signal.get('maximum_dbm') is not None else '未知'} dBm",
+            signal_visual,
             result.get("interpretation", ""),
             "", "=== AP 明细 ===",
         ])
