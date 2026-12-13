@@ -13,8 +13,10 @@
 ### 两种真实扫描后端
 
 **Windows WLAN 托管扫描**
-- 只在所选网卡确实出现在 netsh wlan show interfaces 中时使用。
-- 先触发 netsh wlan scan interface=<name>，再读取该接口的 BSSID 清单。
+- 只在所选网卡确实出现在 netsh wlan show interfaces 中时使用，并按 Interface GUID 精确匹配。
+- 通过 Windows Native WLAN API 调用 WlanScan，注册 ACM 扫描完成通知，等待所选接口的 scan-complete 事件。
+- 事件完成后调用 WlanGetNetworkBssList 读取该接口的 BSSID、RSSI、Link Quality、中心频率和 PHY 元数据。
+- 扫描超时或失败时明确报错；不会把扫描前的 netsh 缓存伪装成本轮扫描结果。
 - 适用于启用且由 Windows WLAN AutoConfig 管理的 AX200 等网卡。
 
 **Npcap Monitor Mode 被动扫描**
