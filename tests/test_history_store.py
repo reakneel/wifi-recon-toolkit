@@ -50,6 +50,29 @@ class HistoryStoreTests(unittest.TestCase):
         self.assertEqual(len(self.store.list_observations(first_session)), 1)
         self.assertEqual(len(self.store.list_observations(second_session)), 1)
 
+    def test_persists_real_observation_time_and_freshness_per_bssid(self):
+        session = self.store.record_scan([
+            {
+                "ssid": "Timed AP", "bssid": "00:11:22:33:44:55",
+                "signal_dbm": -40, "channel_num": 6,
+                "observed_at": "2026-12-14T00:00:02+00:00",
+                "scan_freshness": "current-scan",
+            },
+            {
+                "ssid": "Timed AP", "bssid": "00:11:22:33:44:55",
+                "signal_dbm": -55, "channel_num": 6,
+                "observed_at": "2026-12-14T00:00:05+00:00",
+                "scan_freshness": "current-scan",
+            },
+        ])
+        ap = self.store.list_access_points()[0]
+        observation = self.store.list_observations(session)[0]
+        self.assertEqual(ap["scan_count"], 1)
+        self.assertEqual(ap["last_signal_dbm"], -40)
+        self.assertEqual(ap["last_seen"], "2026-12-14T00:00:05.000+00:00")
+        self.assertEqual(observation["observed_at"], "2026-12-14T00:00:05.000+00:00")
+        self.assertEqual(observation["scan_freshness"], "current-scan")
+
     def test_percentage_signal_is_not_persisted_as_dbm(self):
         self.store.record_scan([{
             "ssid": "Percent Signal", "bssid": "00:11:22:33:44:09",
