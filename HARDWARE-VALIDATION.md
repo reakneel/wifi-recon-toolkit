@@ -19,10 +19,10 @@ Run “刷新真实网卡” and compare the UI with:
 
 ```powershell
 Get-NetAdapter -IncludeHidden |
-  Format-List Name,InterfaceDescription,Status,MacAddress,ifIndex,InterfaceGuid,HardwareInterface,Virtual,PnPDeviceID
+  Format-List Name,InterfaceDescription,Status,MacAddress,ifIndex,InterfaceGuid,HardwareInterface,Virtual,NdisPhysicalMedium,PnPDeviceID
 
 Get-CimInstance Win32_NetworkAdapter |
-  Format-List NetConnectionID,Name,NetConnectionStatus,MACAddress,GUID,PNPDeviceID,PhysicalAdapter,NetEnabled
+  Format-List NetConnectionID,Name,NetConnectionStatus,MACAddress,GUID,PNPDeviceID,PhysicalAdapter,NetEnabled,AdapterTypeID,AdapterType
 
 Get-PnpDevice -Class Net -PresentOnly:$false |
   Format-List Status,FriendlyName,InstanceId
