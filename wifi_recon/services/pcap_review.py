@@ -63,6 +63,47 @@ def _is_admin() -> bool:
 def _normal_guid(value: str | None) -> str:
     return str(value or "").strip().strip("{}").casefold()
 
+def _npcap_dot11_support() -> bool | None:
+    """Read Npcap's documented Dot11Support install flag (None if unavailable)."""
+    try:
+        import winreg
+        key_path = r"SYSTEM\\CurrentControlSet\\Services\\npcap\\Parameters"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path) as key:
+            value, _kind = winreg.QueryValueEx(key, "Dot11Support")
+        return bool(int(value))
+    except (ImportError, OSError, ValueError, TypeError):
+        return None
+
+
+def _require_npcap_raw_80211() -> list[str]:
+    """Fail fast unless the Npcap service and raw 802.11 runtime are usable."""
+    notes: list[str] = []
+    dot11_support = _npcap_dot11_support()
+    if dot11_support is False:
+        raise RuntimeError(
+            "Npcap 的 Dot11Support 安装选项为关闭。请重新运行 Npcap 安装程序，"
+            "勾选 Support raw 802.11 traffic (and monitor mode) for wireless adapters。"
+        )
+    if dot11_support is None:
+        notes.append("无法从注册表确认 Npcap Dot11Support；将继续尝试，最终以实际 802.11 帧为准。")
+    service = run_command(["sc.exe", "query", "npcap"], timeout=10)
+    if service.returncode != 0 or "RUNNING" not in service.stdout.upper():
+        raise RuntimeError(
+            "Npcap 驱动服务 npcap 未运行。请检查 Npcap 安装/服务状态。\n"
+            + (service.stderr or service.stdout)
+        )
+    version = run_command([_tshark_path(), "-v"], timeout=15)
+    version_text = version.stdout + version.stderr
+    if version.returncode != 0 or "npcap version" not in version_text.casefold():
+        raise RuntimeError(
+            "当前 TShark 没有报告正在使用 Npcap（可能加载了 WinPcap 或其他 pcap 库）。"
+            "请修复 Wireshark/Npcap 安装后重试。\n" + version_text
+        )
+    notes.append(version_text.splitlines()[0] if version_text else "Npcap runtime verified")
+    return notes
+
+
+
 
 def parse_capture_interfaces(text: str) -> list[dict]:
     """Parse TShark -D while preserving the stable NPF GUID."""
@@ -182,6 +223,7 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 14), dwell_seconds: fl
         raise RuntimeError("Npcap Monitor Mode 需要管理员权限。请以管理员身份启动本程序后重试。")
     if not 0.5 <= float(dwell_seconds) <= 10:
         raise ValueError("每个信道的监听时长必须在 0.5–10 秒之间。")
+    runtime_notes = _require_npcap_raw_80211()
     helper = _wlanhelper_path()
     interface = match_capture_interface(adapter)
     guid = _normal_guid(adapter.get("interface_guid"))
@@ -212,6 +254,7 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 14), dwell_seconds: fl
         f"Interface GUID：{guid}",
         f"Npcap 接口：{interface['interface_path']}",
         "后端：Npcap/TShark · Monitor Mode · 2.4 GHz 被动信道扫描",
+        *runtime_notes,
     ]
     for channel in channels:
         channel_result = run_command([helper, guid, "channel", str(int(channel))], timeout=10)
@@ -263,6 +306,9 @@ def capture_passive_80211(interface_path: str, output_path: str, duration_second
     target = Path(output_path).expanduser().resolve()
     if target.suffix.casefold() not in {".pcap", ".pcapng"}:
         raise ValueError("输出文件扩展名必须为 .pcap 或 .pcapng。")
+    if not _is_admin():
+        raise RuntimeError("Npcap 被动抓包需要管理员权限。请以管理员身份启动本程序后重试。")
+    _require_npcap_raw_80211()
     target.parent.mkdir(parents=True, exist_ok=True)
     result = run_command([
         _tshark_path(), "-I", "-i", interface_path,
