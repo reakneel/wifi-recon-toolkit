@@ -1,0 +1,124 @@
+import unittest
+from unittest.mock import patch
+
+from wifi_recon.core.commands import CommandResult
+from wifi_recon.services.pcap_review import (
+    match_capture_interface, parse_80211_rows, parse_capture_interfaces,
+)
+from wifi_recon.services.windows_wifi import (
+    find_managed_interface, parse_managed_interfaces, parse_networks, scan_wifi,
+)
+
+
+NETSH_NETWORKS = """SSID 1 : Cafe
+    Network type : Infrastructure
+    Authentication : WPA2-Personal
+    Encryption : CCMP
+    BSSID 1 : AA-BB-CC-DD-EE-01
+         Signal : 78%
+         Radio type : 802.11n
+         Channel : 6
+    BSSID 2 : aa:bb:cc:dd:ee:02
+         Signal : 65%
+         Radio type : 802.11ac
+         Channel : 36
+"""
+
+
+class WindowsWifiParserTests(unittest.TestCase):
+    def test_preserves_multiple_bssids_and_normalizes_fields(self):
+        rows = parse_networks(NETSH_NETWORKS)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["bssid"], "aa:bb:cc:dd:ee:01")
+        self.assertEqual(rows[0]["signal_pct"], 78)
+        self.assertEqual(rows[0]["channel_num"], 6)
+        self.assertEqual(rows[0]["band"], "2.4 GHz")
+        self.assertEqual(rows[1]["band"], "5 GHz/6 GHz")
+
+    def test_parses_chinese_managed_interface_output(self):
+        text = """系统上有 1 个接口:
+    名称 : WLAN
+    描述 : Qualcomm Atheros AR9271 Wireless Network Adapter
+    GUID : {22222222-2222-2222-2222-222222222222}
+    物理地址 : aa:bb:cc:dd:ee:02
+    状态 : 已断开连接
+"""
+        rows = parse_managed_interfaces(text)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], "WLAN")
+        self.assertEqual(rows[0]["guid"], "22222222-2222-2222-2222-222222222222")
+
+    def test_matches_managed_interface_by_guid_not_adapter_alias(self):
+        adapter = {"name": "WLAN 2", "interface_guid": "22222222-2222-2222-2222-222222222222"}
+        interfaces = [
+            {"name": "WLAN", "guid": "11111111-1111-1111-1111-111111111111"},
+            {"name": "WLAN 2", "guid": "22222222-2222-2222-2222-222222222222"},
+        ]
+        self.assertEqual(find_managed_interface(adapter, interfaces), interfaces[1])
+
+    @patch("wifi_recon.services.windows_wifi.find_managed_interface")
+    @patch("wifi_recon.services.windows_wifi._scan_managed")
+    def test_auto_backend_uses_managed_wlan_when_interface_exists(self, scan, find):
+        adapter = {"name": "Wi-Fi", "is_wireless": True}
+        interface = {"name": "Wi-Fi", "guid": "guid"}
+        find.return_value = interface
+        scan.return_value = ([{"ssid": "Cafe", "bssid": "aa:bb:cc:dd:ee:01"}], "raw")
+        rows, raw = scan_wifi(adapter, backend="auto")
+        self.assertEqual(rows[0]["ssid"], "Cafe")
+        self.assertEqual(raw, "raw")
+        scan.assert_called_once_with(adapter, interface)
+
+    @patch("wifi_recon.services.windows_wifi.find_managed_interface", return_value=None)
+    @patch("wifi_recon.services.windows_wifi.scan_monitor_adapter")
+    def test_auto_backend_uses_monitor_backend_when_no_managed_interface(self, scan, _find):
+        adapter = {"name": "", "description": "Qualcomm Atheros AR9271", "is_wireless": True}
+        scan.return_value = ([{"ssid": "Cafe", "bssid": "aa:bb:cc:dd:ee:01"}], "monitor")
+        rows, raw = scan_wifi(adapter, backend="auto")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(raw, "monitor")
+        scan.assert_called_once()
+
+    @patch("wifi_recon.services.windows_wifi.find_managed_interface", return_value=None)
+    def test_explicit_managed_backend_refuses_wrong_adapter(self, _find):
+        with self.assertRaisesRegex(RuntimeError, "没有对应的 Windows WLAN 托管接口"):
+            scan_wifi({"name": "Wi-Fi", "is_wireless": True}, backend="managed")
+
+
+class NpcapParserTests(unittest.TestCase):
+    def test_tshark_interfaces_include_stable_npf_guid(self):
+        output = r"""1. \\Device\\NPF_{22222222-2222-2222-2222-222222222222} (Qualcomm Atheros AR9271)
+2. \\Device\\NPF_Loopback (Adapter for loopback capture)
+"""
+        rows = parse_capture_interfaces(output)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["interface_guid"], "22222222-2222-2222-2222-222222222222")
+        self.assertEqual(rows[0]["interface_path"], r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222}")
+        self.assertEqual(rows[1]["interface_guid"], "")
+
+    def test_adapter_maps_to_npcap_by_guid(self):
+        adapter = {"interface_guid": "{22222222-2222-2222-2222-222222222222}"}
+        interfaces = [{
+            "id": 3, "name": "3. \\Device\\NPF_{22222222-2222-2222-2222-222222222222} (AR9271)",
+            "interface_path": r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222}",
+            "interface_guid": "22222222-2222-2222-2222-222222222222",
+        }]
+        self.assertEqual(match_capture_interface(adapter, interfaces), interfaces[0])
+
+    def test_no_guid_match_is_an_error_not_numeric_guess(self):
+        with self.assertRaisesRegex(RuntimeError, "无法安全映射"):
+            match_capture_interface({"name": "AR9271"}, [])
+
+    def test_parses_real_beacon_and_probe_response_rows(self):
+        text = (
+            "0x0008\\tCafe\\taa:bb:cc:dd:ee:01\\t6\\t-48\\t2437\\n"
+            "0x0005\\tCafe\\taa:bb:cc:dd:ee:01\\t6\\t-52\\t2437"
+        )
+        result = parse_80211_rows(text)
+        self.assertEqual(result["frame_count"], 2)
+        self.assertEqual(result["networks"][0]["beacon_count"], 1)
+        self.assertEqual(result["networks"][0]["probe_response_count"], 1)
+        self.assertEqual(result["networks"][0]["signal_dbm"], -52)
+
+
+if __name__ == "__main__":
+    unittest.main()
