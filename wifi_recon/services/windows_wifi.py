@@ -151,24 +151,31 @@ def _check_wlan_service() -> None:
         )
 
 
-def _scan_managed(adapter: dict, interface: dict) -> tuple[list[dict], str]:
+def _scan_managed(
+    adapter: dict, interface: dict, progress_callback=None,
+) -> tuple[list[dict], str]:
     """Use WlanScan completion notification and WlanGetNetworkBssList for fresh AP data."""
+    if progress_callback:
+        progress_callback("正在检查 WLAN AutoConfig 服务……")
     _check_wlan_service()
     name = str(interface.get("name") or adapter.get("name") or "").strip()
     guid = _normal_guid(adapter.get("interface_guid") or interface.get("guid"))
     if not guid:
         raise RuntimeError(f"托管网卡 {name or '未知'} 没有 Interface GUID，无法调用 Native WLAN API。")
-    rows = scan_managed_interface(guid, timeout_seconds=8.0)
+    if progress_callback:
+        rows = scan_managed_interface(guid, timeout_seconds=8.0, progress_callback=progress_callback)
+    else:
+        rows = scan_managed_interface(guid, timeout_seconds=8.0)
     for row in rows:
         row["scan_backend"] = "windows-wlan-native"
         row["interface_name"] = name
         row["interface_guid"] = guid
     message = (
         f"扫描后端：Windows Native WLAN API · 接口：{name} · "
-        f"扫描完成通知已收到 · 读取 {len(rows)} 个 BSSID。"
+        f"扫描完成通知已收到 · 读取 {len(rows)} 个本轮 BSSID。"
     )
     if not rows:
-        message += " 本轮 BSS 列表为空；未使用扫描前缓存填充结果。"
+        message += " 本轮时间窗内没有新的 BSS 观测；未使用旧缓存填充结果。"
     return rows, message
 
 
@@ -230,7 +237,7 @@ def scan_wifi(
             )
         if progress_callback:
             progress_callback(f"正在通过 Windows WLAN API 扫描 {managed.get('name') or managed.get('guid')}……")
-        result = _scan_managed(adapter, managed)
+        result = _scan_managed(adapter, managed, progress_callback) if progress_callback else _scan_managed(adapter, managed)
         if progress_callback:
             progress_callback(f"Windows WLAN 扫描完成：本轮识别 {len(result[0])} 个 BSSID。")
         return result
