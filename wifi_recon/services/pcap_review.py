@@ -325,7 +325,8 @@ def capture_passive_80211(interface_path: str, output_path: str, duration_second
         raise RuntimeError(result.stderr or result.stdout or "Npcap 被动抓包失败。")
     if not target.exists() or target.stat().st_size <= 24:
         raise RuntimeError("抓包完成但文件为空；没有产生有效 PCAP 数据。")
-    return summarize_80211_capture(str(target))
+    from wifi_recon.services.radio_analysis import analyze_80211_capture
+    return analyze_80211_capture(str(target))
 
 
 def summarize_80211_capture(path: str) -> dict:
