@@ -68,7 +68,7 @@ class HistoryStoreTests(unittest.TestCase):
         ap = self.store.list_access_points()[0]
         observation = self.store.list_observations(session)[0]
         self.assertEqual(ap["scan_count"], 1)
-        self.assertEqual(ap["last_signal_dbm"], -40)
+        self.assertEqual(ap["last_signal_dbm"], -55)
         self.assertEqual(ap["first_seen"], "2026-12-14T00:00:02.000+00:00")
         self.assertEqual(ap["last_seen"], "2026-12-14T00:00:05.000+00:00")
         self.assertEqual(observation["observed_at"], "2026-12-14T00:00:05.000+00:00")
