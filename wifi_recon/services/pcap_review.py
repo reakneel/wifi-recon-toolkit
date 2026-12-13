@@ -181,11 +181,14 @@ def parse_80211_rows(text: str) -> dict:
             continue
         if subtype_value not in (0x0008, 0x0005):
             continue
+        normalized_bssid = bssid.strip().casefold()
+        if not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", normalized_bssid):
+            continue
         frame_count += 1
-        key = (bssid.casefold(), ssid)
+        key = (normalized_bssid, ssid)
         record = records.setdefault(key, {
             "ssid": ssid or "<隐藏 SSID>",
-            "bssid": bssid.casefold() or "未知",
+            "bssid": normalized_bssid,
             "channel": channel or "未知",
             "channel_num": int(channel) if channel.isdigit() else None,
             "band": ("2.4 GHz" if channel.isdigit() and 1 <= int(channel) <= 14 else
