@@ -103,7 +103,7 @@ def _require_npcap_raw_80211() -> list[str]:
             "当前 TShark 没有报告正在使用 Npcap（可能加载了 WinPcap 或其他 pcap 库）。"
             "请修复 Wireshark/Npcap 安装后重试。\n" + version_text
         )
-    notes.append(version_text.splitlines()[0] if version_text else "Npcap runtime verified")
+    notes.extend(line.strip() for line in version_text.splitlines()[:3] if line.strip())
     return notes
 
 
