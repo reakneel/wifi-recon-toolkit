@@ -49,6 +49,16 @@ class HistoryStoreTests(unittest.TestCase):
         self.assertEqual(len(self.store.list_observations(first_session)), 1)
         self.assertEqual(len(self.store.list_observations(second_session)), 1)
 
+    def test_percentage_signal_is_not_persisted_as_dbm(self):
+        self.store.record_scan([{
+            "ssid": "Percent Signal", "bssid": "00:11:22:33:44:09",
+            "signal": "80%", "signal_pct": 80,
+            "authentication": "WPA2-Personal", "encryption": "CCMP",
+        }])
+        row = self.store.list_access_points()[0]
+        self.assertIsNone(row["last_signal_dbm"])
+        self.assertEqual(row["last_link_quality_pct"], 80)
+
     def test_open_wep_and_legacy_privacy_findings_are_recorded_conservatively(self):
         self.store.record_scan([
             {"ssid": "Open", "bssid": "00:11:22:33:44:01", "authentication": "Open", "encryption": "None"},
