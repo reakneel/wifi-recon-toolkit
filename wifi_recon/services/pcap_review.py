@@ -168,7 +168,7 @@ def review_capture(path):
 
 def parse_80211_rows(text: str) -> dict:
     """Parse Beacon / Probe Response fields from one channel capture."""
-    records: dict[tuple[str, str], dict] = {}
+    records: dict[str, dict] = {}
     frame_count = 0
     for line in text.splitlines():
         fields = line.split("\t")
@@ -185,7 +185,7 @@ def parse_80211_rows(text: str) -> dict:
         if not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", normalized_bssid):
             continue
         frame_count += 1
-        key = (normalized_bssid, ssid)
+        key = normalized_bssid
         record = records.setdefault(key, {
             "ssid": ssid or "<隐藏 SSID>",
             "bssid": normalized_bssid,
@@ -200,6 +200,10 @@ def parse_80211_rows(text: str) -> dict:
             "probe_response_count": 0,
             "signal_samples_dbm": [],
         })
+        # One AP identity is one BSSID. A hidden Beacon and a named Probe
+        # Response from the same BSSID must not become two AP rows.
+        if ssid and record["ssid"] == "<隐藏 SSID>":
+            record["ssid"] = ssid
         if subtype_value == 0x0008:
             record["beacon_count"] += 1
         else:
