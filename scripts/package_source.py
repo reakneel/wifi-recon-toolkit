@@ -9,6 +9,7 @@ INCLUDE = [
     "README.md",
     "CHANGELOG.md",
     "HARDWARE-VALIDATION.md",
+    "CLAUDE-REVIEW-CHECKLIST.md",
     "LOCAL-ACCEPTANCE-0.6.md",
     "pyproject.toml",
     "requirements.txt",
