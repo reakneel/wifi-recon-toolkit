@@ -221,7 +221,7 @@ def _capture_channel(interface_path: str, channel: int, dwell_seconds: float) ->
     return parsed
 
 
-def scan_monitor_adapter(adapter: dict, channels=range(1, 14), dwell_seconds: float = 1.5) -> tuple[list[dict], str]:
+def scan_monitor_adapter(adapter: dict, channels=range(1, 15), dwell_seconds: float = 1.5) -> tuple[list[dict], str]:
     """Passively sweep 2.4 GHz channels using the selected physical adapter."""
     if not _is_admin():
         raise RuntimeError("Npcap Monitor Mode 需要管理员权限。请以管理员身份启动本程序后重试。")
@@ -260,14 +260,15 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 14), dwell_seconds: fl
         "后端：Npcap/TShark · Monitor Mode · 2.4 GHz 被动信道扫描",
         *runtime_notes,
     ]
+    scanned_channels = 0
     for channel in channels:
         channel_result = run_command([helper, guid, "channel", str(int(channel))], timeout=10)
         if channel_result.returncode != 0:
-            raise RuntimeError(
-                f"无法将 AR9271 调到信道 {channel}。驱动/监管域可能不支持该信道。\n"
-                + (channel_result.stderr or channel_result.stdout)
-            )
+            detail = channel_result.stderr or channel_result.stdout or "驱动拒绝设置该信道"
+            log.append(f"信道 {channel}: 跳过（{detail.strip()}）")
+            continue
         parsed = _capture_channel(interface["interface_path"], int(channel), float(dwell_seconds))
+        scanned_channels += 1
         log.append(f"信道 {channel}: {parsed['frame_count']} 个 Beacon/Probe Response")
         for row in parsed["networks"]:
             key = (row["bssid"], row["ssid"])
@@ -282,6 +283,8 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 14), dwell_seconds: fl
                     current["signal_dbm"] = row["signal_dbm"]
                 current["channel"] = row["channel"]
 
+    if scanned_channels == 0:
+        raise RuntimeError("所有请求的 2.4 GHz 信道都无法设置；请检查 AR9271 驱动、监管域和 Monitor Mode。")
     rows = sorted(combined.values(), key=lambda row: (row["ssid"].casefold(), row["bssid"]))
     for row in rows:
         samples = row.pop("signal_samples_dbm", [])
