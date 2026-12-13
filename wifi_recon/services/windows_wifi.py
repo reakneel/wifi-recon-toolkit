@@ -192,18 +192,6 @@ def _monitor_mode_active(adapter: dict) -> bool:
     return result.returncode == 0 and "monitor" in (result.stdout + result.stderr).casefold()
 
 
-def _monitor_mode_supported(adapter: dict) -> bool:
-    guid = str(adapter.get("interface_guid") or "").strip().strip("{}")
-    if not guid:
-        return False
-    try:
-        helper = _wlanhelper_path()
-        result = run_command([helper, guid, "modes"], timeout=10)
-    except (OSError, RuntimeError):
-        return False
-    return result.returncode == 0 and "monitor" in (result.stdout + result.stderr).casefold()
-
-
 def scan_wifi(
     adapter: dict | None = None, backend: str = "auto",
     monitor_channels=range(1, 15), dwell_seconds: float = 1.5,
