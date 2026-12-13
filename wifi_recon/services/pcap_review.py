@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 from pathlib import Path
+from datetime import datetime, timezone
 
 from wifi_recon.core.commands import run_command
 from wifi_recon.core.security_audit import parse_tshark_security_fields
@@ -185,9 +186,18 @@ def parse_80211_rows(text: str) -> dict:
     frame_count = 0
     for line in text.splitlines():
         fields = line.split("\t")
-        fields += [""] * (14 - len(fields))
+        fields += [""] * (15 - len(fields))
         subtype, ssid, bssid, channel, signal, frequency = fields[:6]
-        security = parse_tshark_security_fields(*fields[6:13], rsn_version_value=fields[13])
+        security = parse_tshark_security_fields(
+            *fields[6:13],
+            rsn_version_value=fields[13],
+        )
+        try:
+            observed_at = datetime.fromtimestamp(
+                float(fields[14]), timezone.utc
+            ).isoformat(timespec="milliseconds")
+        except (TypeError, ValueError, OverflowError, OSError):
+            observed_at = None
         try:
             subtype_value = int(subtype, 0)
         except (TypeError, ValueError):
@@ -198,8 +208,7 @@ def parse_80211_rows(text: str) -> dict:
         if not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", normalized_bssid):
             continue
         frame_count += 1
-        key = normalized_bssid
-        record = records.setdefault(key, {
+        record = records.setdefault(normalized_bssid, {
             "ssid": ssid or "<隐藏 SSID>",
             "bssid": normalized_bssid,
             "channel": channel or "未知",
