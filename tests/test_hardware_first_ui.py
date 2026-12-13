@@ -26,7 +26,11 @@ class HardwareFirstUiTests(unittest.TestCase):
                 "interface_guid": "22222222-2222-2222-2222-222222222222",
                 "is_wireless": True,
                 "is_physical": True,
-                "sources": ["Win32_NetworkAdapter", "Get-NetAdapter", "Get-PnpDevice"],
+                "driver_provider": "Qualcomm Atheros Communications Inc.",
+                "driver_version": "10.0.0.355",
+                "if_index": 7,
+                "pnp_device_id": "USB\\\\VID_0CF3&PID_9271",
+                "sources": ["Win32_NetworkAdapter", "Get-NetAdapter", "Get-PnpDevice", "Win32_PnPSignedDriver"],
             }
         ])
         self.assertEqual(window.adapter_table.rowCount(), 1)
@@ -34,6 +38,8 @@ class HardwareFirstUiTests(unittest.TestCase):
         selected = window.adapter_combo.currentData()
         self.assertEqual(selected["name"], "WLAN 2")
         self.assertIn("AR9271", window.adapter_table.item(0, 1).text())
+        self.assertEqual(window.adapter_table.columnCount(), 9)
+        self.assertIn("10.0.0.355", window.adapter_table.item(0, 7).text())
         self.assertNotIn("硬件基线：", window.hardware_summary.text())
         window.close()
 
