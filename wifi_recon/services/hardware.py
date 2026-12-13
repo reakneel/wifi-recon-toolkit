@@ -28,6 +28,7 @@ if (Get-Command Get-NetAdapter -ErrorAction SilentlyContinue) {
       interface_guid = [string]$_.InterfaceGuid
       hardware_interface = $_.HardwareInterface
       virtual = $_.Virtual
+      ndis_physical_medium = [string]$_.NdisPhysicalMedium
       pnp_device_id = [string]$_.PnPDeviceID
       driver_info = [string]$_.DriverInformation
       source = 'Get-NetAdapter'
@@ -47,6 +48,7 @@ $cimAdapters = @(Get-CimInstance Win32_NetworkAdapter | ForEach-Object {
     service_name = [string]$_.ServiceName
     manufacturer = [string]$_.Manufacturer
     adapter_type = [string]$_.AdapterType
+    adapter_type_id = $_.AdapterTypeID
     source = 'Win32_NetworkAdapter'
   }
 })
@@ -97,8 +99,15 @@ def _guid(value: Any) -> str:
 def _wireless_hint(row: dict) -> bool:
     searchable = " ".join(str(row.get(key) or "") for key in (
         "name", "description", "manufacturer", "service_name", "adapter_type",
-        "friendly_name", "driver_info", "pnp_device_id",
+        "friendly_name", "driver_info", "pnp_device_id", "ndis_physical_medium",
     )).casefold()
+    medium = _norm(row.get("ndis_physical_medium"))
+    try:
+        adapter_type_id = int(row.get("adapter_type_id"))
+    except (TypeError, ValueError):
+        adapter_type_id = None
+    if medium in {"1", "9", "wireless lan", "native 802.11", "native802_11"} or adapter_type_id == 9:
+        return True
     return bool(re.search(
         r"wi[ -]?fi|wireless|wlan|802\.11|無線|ワイヤレス|ar9271|ax\s?200",
         searchable,
