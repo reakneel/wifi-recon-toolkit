@@ -102,6 +102,53 @@ class MonitorScanTests(unittest.TestCase):
     @patch("wifi_recon.services.pcap_review.match_capture_interface")
     @patch("wifi_recon.services.pcap_review._is_admin", return_value=True)
     @patch("wifi_recon.services.pcap_review.run_command")
+    def test_sweep_deduplicates_same_bssid_across_channels(self, run, _admin, match, _helper, _tshark):
+        match.return_value = {
+            "interface_path": r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222}",
+            "interface_guid": GUID,
+        }
+
+        def command(args, timeout=25):
+            if args[0] == "WlanHelper.exe":
+                if args[2:] == ["modes"]:
+                    return CommandResult(args, 0, "managed, monitor", "")
+                if args[2:] == ["mode", "monitor"]:
+                    return CommandResult(args, 0, "Success", "")
+                if args[2:] == ["mode"]:
+                    return CommandResult(args, 0, "monitor", "")
+                if args[2:] == ["channel", "1"]:
+                    return CommandResult(args, 0, "Success", "")
+                if args[2:] == ["channel", "6"]:
+                    return CommandResult(args, 0, "Success", "")
+                if args[2:] == ["channel"]:
+                    return CommandResult(args, 0, "1" if len([x for x in run.call_args_list if x.args[0][2:] == ["channel", "1"]]) else "6", "")
+            if args[0] == "tshark.exe":
+                channel = next((x for x in ("1", "6") if f"channel:{x}" in args), None)
+                if channel is None:
+                    # The capture command is associated with the immediately preceding channel set.
+                    channel_calls = [x.args[0][3] for x in run.call_args_list if x.args[0][0] == "WlanHelper.exe" and len(x.args[0]) > 3 and x.args[0][2] == "channel"]
+                    channel = channel_calls[-1]
+                fields = (
+                    "0x0008\\t\\taa:bb:cc:dd:ee:01\\t1\\t-50\\t2412"
+                    if channel == "1" else
+                    "0x0005\\tCafe\\taa:bb:cc:dd:ee:01\\t6\\t-52\\t2437"
+                )
+                return CommandResult(args, 0, fields, "")
+            self.fail(f"Unexpected command: {args}")
+
+        run.side_effect = command
+        with patch("wifi_recon.services.pcap_review._require_npcap_raw_80211", return_value=[]):
+            rows, _log = scan_monitor_adapter(ADAPTER, channels=[1, 6], dwell_seconds=1.0)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["ssid"], "Cafe")
+        self.assertEqual(rows[0]["beacon_count"], 1)
+        self.assertEqual(rows[0]["probe_response_count"], 1)
+
+    @patch("wifi_recon.services.pcap_review._tshark_path", return_value="tshark.exe")
+    @patch("wifi_recon.services.pcap_review._wlanhelper_path", return_value="WlanHelper.exe")
+    @patch("wifi_recon.services.pcap_review.match_capture_interface")
+    @patch("wifi_recon.services.pcap_review._is_admin", return_value=True)
+    @patch("wifi_recon.services.pcap_review.run_command")
     def test_does_not_capture_if_driver_did_not_switch_to_requested_channel(
         self, run, _admin, match, _helper, _tshark
     ):
