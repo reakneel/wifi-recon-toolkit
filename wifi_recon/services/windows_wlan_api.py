@@ -193,6 +193,7 @@ def scan_managed_interface(interface_guid: str, timeout_seconds: float = 8.0) ->
 
     scan_complete = threading.Event()
     scan_failed = threading.Event()
+    scan_finished = threading.Event()
     failure_reason = {"code": 0}
     target_key = _guid_key(target_guid)
 
@@ -206,10 +207,12 @@ def scan_managed_interface(interface_guid: str, timeout_seconds: float = 8.0) ->
             return
         if data.NotificationCode == WLAN_NOTIFICATION_ACM_SCAN_COMPLETE:
             scan_complete.set()
+            scan_finished.set()
         elif data.NotificationCode == WLAN_NOTIFICATION_ACM_SCAN_FAIL:
             if data.pData:
                 failure_reason["code"] = ctypes.cast(data.pData, POINTER(DWORD)).contents.value
             scan_failed.set()
+            scan_finished.set()
 
     callback = WLAN_NOTIFICATION_CALLBACK(on_notification)
     registered = False
@@ -228,10 +231,7 @@ def scan_managed_interface(interface_guid: str, timeout_seconds: float = 8.0) ->
         if status != 0:
             raise RuntimeError(f"WlanScan 无法启动：{_win_error(status)}")
 
-        if not scan_complete.wait(float(timeout_seconds)):
-            if scan_failed.is_set():
-                reason = failure_reason["code"]
-                raise RuntimeError(f"Windows WLAN 驱动报告扫描失败：{_win_error(reason)}")
+        if not scan_finished.wait(float(timeout_seconds)):
             raise TimeoutError(
                 f"网卡 {interface_guid} 在 {timeout_seconds:g} 秒内没有报告 WLAN 扫描完成；"
                 "未读取旧缓存作为本次结果。请检查驱动、WLAN AutoConfig 和无线电状态。"
