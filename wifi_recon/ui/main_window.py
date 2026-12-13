@@ -419,7 +419,7 @@ class MainWindow(QMainWindow):
         self.adapter_table.setRowCount(len(adapters))
         self.adapter_combo.clear()
         wireless = [item for item in adapters if item.get("is_wireless")]
-        scan_targets = [item for item in wireless if item.get("is_physical") is not False and item.get("is_virtual") is not True]
+        scan_targets = [item for item in wireless if item.get("is_physical") is True and item.get("is_virtual") is not True]
         for index, adapter in enumerate(adapters):
             if adapter.get("is_wireless") and adapter.get("is_physical") is True:
                 kind = "无线物理网卡"
