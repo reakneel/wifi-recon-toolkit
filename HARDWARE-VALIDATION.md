@@ -82,9 +82,16 @@ Pass criteria:
 
 When AX200 is intentionally re-enabled for this test:
 - The app must identify its actual Windows WLAN interface by GUID.
-- It must trigger a fresh WLAN scan on that specific interface.
-- It must not return a stale cached scan as if it were new.
+- It must call Native WLAN API WlanScan on that exact interface and wait for its ACM scan-complete notification.
+- Only after completion may it call WlanGetNetworkBssList to retrieve the BSSID list.
+- A timeout or scan-fail notification must be an explicit failure; the app must not return the pre-scan BSS cache as if it were new.
 - It must preserve multiple BSSIDs belonging to one SSID.
+- The Native WLAN BSS structure provides RSSI, link quality and center frequency; authentication/cipher details remain “未解析” until the relevant information elements are decoded.
+
+Microsoft API references:
+- https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanscan
+- https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlangetnetworkbsslist
+- https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanregisternotification
 
 ## 0.3 Npcap capture validation
 
