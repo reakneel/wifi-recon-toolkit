@@ -156,7 +156,7 @@ class NativeWlanBssTests(unittest.TestCase):
         self.assertEqual(rows[0]["scan_freshness"], "current-scan")
         self.assertEqual(rows[1]["scan_freshness"], "timestamp-unavailable")
 
-    def test_duplicate_bss_uses_strongest_rssi_and_latest_observation_time(self):
+    def test_duplicate_bss_prefers_latest_observation_and_matching_signal(self):
         started = datetime(2026, 12, 14, 0, 0, 0, tzinfo=timezone.utc)
         old_filetime = int((started.timestamp() + 11_644_473_600 - 30) * 10_000_000)
         new_filetime = int((started.timestamp() + 11_644_473_600 + 5) * 10_000_000)
@@ -165,7 +165,7 @@ class NativeWlanBssTests(unittest.TestCase):
             make_entry(rssi=-55, host_timestamp=new_filetime),
         ])
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["signal_dbm"], -40)
+        self.assertEqual(rows[0]["signal_dbm"], -55)
         self.assertTrue(rows[0]["observed_at"].startswith("2026-12-14T00:00:05"))
 
     def test_frequency_to_channel_mapping_for_24_5_and_6_ghz(self):
