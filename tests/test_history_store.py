@@ -141,7 +141,8 @@ class HistoryStoreTests(unittest.TestCase):
 
     def test_migrates_existing_history_database_without_losing_old_rows(self):
         legacy_path = Path(self.temp.name) / "legacy.sqlite3"
-        with sqlite3.connect(legacy_path) as db:
+        db = sqlite3.connect(legacy_path)
+        try:
             db.executescript("""
                 CREATE TABLE scan_sessions (
                     id TEXT PRIMARY KEY, started_at TEXT NOT NULL,
@@ -171,6 +172,8 @@ class HistoryStoreTests(unittest.TestCase):
                 INSERT INTO scan_sessions (id, started_at, source, ap_count)
                 VALUES ('old-session', '2026-12-01T00:00:00+00:00', 'legacy', 1);
             """)
+        finally:
+            db.close()
         migrated = HistoryStore(legacy_path)
         self.assertEqual(migrated.list_sessions()[0]["id"], "old-session")
         new_session = migrated.record_scan([{
