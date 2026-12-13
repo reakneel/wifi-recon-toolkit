@@ -158,8 +158,11 @@ class HistoryStore:
                 ssid = str(row.get("ssid") or "")
                 signal_dbm = _integer(row.get("signal_dbm"))
                 if signal_dbm is None:
-                    match = re.search(r"-?\d+", str(row.get("signal") or ""))
-                    signal_dbm = int(match.group()) if match else None
+                    # A generic signal field may be a percentage (Windows WLAN)
+                    # or dBm text; never treat "80%" as +80 dBm.
+                    signal_text = str(row.get("signal") or "")
+                    match = re.search(r"(-?\d+)\s*dBm\b", signal_text, re.IGNORECASE)
+                    signal_dbm = int(match.group(1)) if match else None
                 link_quality_value = row.get("link_quality_pct")
                 if link_quality_value is None:
                     link_quality_value = row.get("signal_pct")
