@@ -1,0 +1,151 @@
+import ctypes
+import unittest
+from unittest.mock import patch
+
+from wifi_recon.services.windows_wlan_api import (
+    DWORD, GUID, HANDLE, WLAN_BSS_ENTRY, WLAN_BSS_LIST_HEADER,
+    WLAN_NOTIFICATION_DATA, parse_bss_entries, parse_bss_entry,
+    scan_managed_interface,
+)
+
+
+def make_entry(ssid="Cafe", bssid=(0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x01),
+               rssi=-55, frequency_khz=2437000, quality=72):
+    entry = WLAN_BSS_ENTRY()
+    encoded = ssid.encode("utf-8")
+    entry.dot11Ssid.uSSIDLength = len(encoded)
+    for index, value in enumerate(encoded):
+        entry.dot11Ssid.ucSSID[index] = value
+    for index, value in enumerate(bssid):
+        entry.dot11Bssid[index] = value
+    entry.dot11BssType = 1
+    entry.dot11BssPhyType = 7
+    entry.lRssi = rssi
+    entry.uLinkQuality = quality
+    entry.usBeaconPeriod = 100
+    entry.usCapabilityInformation = 0x0010
+    entry.ulChCenterFrequency = frequency_khz
+    return entry
+
+
+class FakeFunction:
+    def __init__(self, fn):
+        self.fn = fn
+        self.argtypes = None
+        self.restype = None
+
+    def __call__(self, *args):
+        return self.fn(*args)
+
+
+class FakeWlanApi:
+    def __init__(self, emit_notification=True, notification_code=7):
+        self.callback = None
+        self.emit_notification = emit_notification
+        self.notification_code = notification_code
+        self.buffer = None
+        self.bss_query_called = False
+        self.WlanOpenHandle = FakeFunction(self.open_handle)
+        self.WlanCloseHandle = FakeFunction(lambda *_args: 0)
+        self.WlanRegisterNotification = FakeFunction(self.register)
+        self.WlanScan = FakeFunction(self.scan)
+        self.WlanGetNetworkBssList = FakeFunction(self.get_bss)
+        self.WlanFreeMemory = FakeFunction(lambda *_args: None)
+
+    def open_handle(self, _version, _reserved, negotiated, handle_out):
+        ctypes.cast(negotiated, ctypes.POINTER(DWORD)).contents.value = 2
+        ctypes.cast(handle_out, ctypes.POINTER(HANDLE)).contents.value = 0x1234
+        return 0
+
+    def register(self, _handle, source, _ignore, callback, _context, _reserved, _previous):
+        if source == 0x8:
+            self.callback = callback
+        return 0
+
+    def scan(self, _handle, guid_ptr, _ssid, _ie, _reserved):
+        if self.emit_notification:
+            notification = WLAN_NOTIFICATION_DATA()
+            notification.NotificationSource = 0x8
+            notification.NotificationCode = self.notification_code
+            ctypes.memmove(
+                ctypes.byref(notification.InterfaceGuid),
+                guid_ptr,
+                ctypes.sizeof(GUID),
+            )
+            self.callback(ctypes.byref(notification), None)
+        return 0
+
+    def get_bss(self, _handle, _guid, _ssid, _bss_type, _secured, _reserved, output):
+        self.bss_query_called = True
+        entry = make_entry()
+        header_size = ctypes.sizeof(WLAN_BSS_LIST_HEADER)
+        total_size = header_size + ctypes.sizeof(WLAN_BSS_ENTRY)
+        self.buffer = ctypes.create_string_buffer(total_size)
+        header = WLAN_BSS_LIST_HEADER.from_buffer(self.buffer)
+        header.dwTotalSize = total_size
+        header.dwNumberOfItems = 1
+        ctypes.memmove(
+            ctypes.addressof(self.buffer) + header_size,
+            ctypes.byref(entry),
+            ctypes.sizeof(WLAN_BSS_ENTRY),
+        )
+        ctypes.cast(output, ctypes.POINTER(ctypes.c_void_p)).contents.value = ctypes.addressof(self.buffer)
+        return 0
+
+
+class NativeWlanBssTests(unittest.TestCase):
+    def test_bss_entry_decodes_ssid_bssid_rssi_channel_and_privacy(self):
+        row = parse_bss_entry(make_entry())
+        self.assertEqual(row["ssid"], "Cafe")
+        self.assertEqual(row["bssid"], "aa:bb:cc:dd:ee:01")
+        self.assertEqual(row["signal_dbm"], -55)
+        self.assertEqual(row["link_quality_pct"], 72)
+        self.assertEqual(row["channel_num"], 6)
+        self.assertEqual(row["frequency_mhz"], 2437)
+        self.assertEqual(row["band"], "2.4 GHz")
+        self.assertTrue(row["privacy_enabled"])
+        self.assertEqual(row["authentication"], "未解析")
+        self.assertEqual(row["encryption"], "未解析")
+
+    def test_bss_list_deduplicates_same_bssid_by_strongest_rssi(self):
+        rows = parse_bss_entries([
+            make_entry(rssi=-72),
+            make_entry(rssi=-44),
+        ])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["signal_dbm"], -44)
+
+    def test_frequency_to_channel_mapping_for_24_5_and_6_ghz(self):
+        from wifi_recon.services.windows_wlan_api import channel_from_frequency_khz
+        self.assertEqual(channel_from_frequency_khz(2437000), (6, "2.4 GHz", 2437))
+        self.assertEqual(channel_from_frequency_khz(5180000), (36, "5 GHz", 5180))
+        self.assertEqual(channel_from_frequency_khz(5955000), (1, "6 GHz", 5955))
+
+    @patch("wifi_recon.services.windows_wlan_api._load_wlanapi")
+    def test_native_scan_waits_for_completion_then_reads_bss_list(self, load_api):
+        api = FakeWlanApi()
+        load_api.return_value = api
+        rows = scan_managed_interface("11111111-1111-1111-1111-111111111111", timeout_seconds=1)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["ssid"], "Cafe")
+        self.assertTrue(api.bss_query_called)
+
+    @patch("wifi_recon.services.windows_wlan_api._load_wlanapi")
+    def test_native_scan_timeout_does_not_return_cached_bss_list(self, load_api):
+        api = FakeWlanApi(emit_notification=False)
+        load_api.return_value = api
+        with self.assertRaisesRegex(TimeoutError, "未读取旧缓存"):
+            scan_managed_interface("11111111-1111-1111-1111-111111111111", timeout_seconds=1)
+        self.assertFalse(api.bss_query_called)
+
+    @patch("wifi_recon.services.windows_wlan_api._load_wlanapi")
+    def test_native_scan_failure_notification_is_reported(self, load_api):
+        api = FakeWlanApi(emit_notification=True, notification_code=8)
+        load_api.return_value = api
+        with self.assertRaisesRegex(RuntimeError, "报告扫描失败"):
+            scan_managed_interface("11111111-1111-1111-1111-111111111111", timeout_seconds=1)
+        self.assertFalse(api.bss_query_called)
+
+
+if __name__ == "__main__":
+    unittest.main()
