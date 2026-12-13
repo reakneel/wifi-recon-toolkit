@@ -12,11 +12,11 @@ from wifi_recon.services.pcap_review import scan_monitor_adapter
 
 
 LABELS = {
-    "signal": ("Signal", "信号"),
-    "channel": ("Channel", "信道"),
-    "authentication": ("Authentication", "身份验证", "验证"),
-    "encryption": ("Encryption", "加密"),
-    "radio": ("Radio type", "无线电类型"),
+    "signal": ("Signal", "信号", "シグナル"),
+    "channel": ("Channel", "信道", "チャネル"),
+    "authentication": ("Authentication", "身份验证", "验证", "認証"),
+    "encryption": ("Encryption", "加密", "暗号化"),
+    "radio": ("Radio type", "无线电类型", "無線の種類"),
 }
 
 
@@ -98,11 +98,11 @@ def parse_networks(text: str) -> list[dict]:
 def parse_managed_interfaces(text: str) -> list[dict]:
     """Parse netsh WLAN interface blocks without relying on the OS language."""
     aliases = {
-        "name": ("Name", "名称"),
-        "description": ("Description", "描述"),
+        "name": ("Name", "名称", "名前"),
+        "description": ("Description", "描述", "説明"),
         "guid": ("GUID",),
-        "state": ("State", "状态"),
-        "physical_address": ("Physical address", "物理地址"),
+        "state": ("State", "状态", "状態"),
+        "physical_address": ("Physical address", "物理地址", "物理アドレス"),
     }
     interfaces: list[dict] = []
     current: dict | None = None
