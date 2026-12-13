@@ -29,6 +29,18 @@ def _normal_bssid(value: str | None) -> str:
     return ":".join(part.lower() for part in parts) if len(parts) == 6 else ""
 
 
+def _normalize_observed_at(value, fallback: str) -> str:
+    if not value:
+        return fallback
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc).isoformat(timespec="milliseconds")
+    except (TypeError, ValueError, OverflowError):
+        return fallback
+
+
 def _integer(value):
     try:
         return int(value) if value not in (None, "") else None
@@ -94,6 +106,7 @@ class HistoryStore:
                     authentication TEXT NOT NULL DEFAULT 'Unknown',
                     encryption TEXT NOT NULL DEFAULT 'Unknown',
                     scan_backend TEXT NOT NULL DEFAULT '',
+                    scan_freshness TEXT NOT NULL DEFAULT '',
                     FOREIGN KEY(session_id) REFERENCES scan_sessions(id) ON DELETE CASCADE
                 );
                 CREATE TABLE IF NOT EXISTS audit_findings (
@@ -137,6 +150,7 @@ class HistoryStore:
                 "scan_observations": {
                     "link_quality_pct": "INTEGER",
                     "scan_backend": "TEXT NOT NULL DEFAULT ''",
+                    "scan_freshness": "TEXT NOT NULL DEFAULT ''",
                 },
             }
             for table, columns in migrations.items():
@@ -156,34 +170,48 @@ class HistoryStore:
     ) -> str:
         from wifi_recon.core.audit import classify_security
 
-        observed_at = _timestamp()
+        session_recorded_at = _timestamp()
         session_id = uuid.uuid4().hex
         unique: dict[str, dict] = {}
-        for row in rows or []:
-            bssid = _normal_bssid(row.get("bssid"))
+        for source_row in rows or []:
+            bssid = _normal_bssid(source_row.get("bssid"))
             if not bssid:
                 continue
-            candidate = dict(row)
+            candidate = dict(source_row)
             candidate["bssid"] = bssid
+            candidate["observed_at"] = _normalize_observed_at(
+                candidate.get("observed_at"), session_recorded_at
+            )
             old = unique.get(bssid)
-            candidate_signal = _integer(candidate.get("signal_dbm"))
-            old_signal = _integer(old.get("signal_dbm")) if old else None
-            if old is None or (candidate_signal is not None and (old_signal is None or candidate_signal > old_signal)):
+            if old is None:
                 unique[bssid] = candidate
+                continue
+            old_signal = _integer(old.get("signal_dbm"))
+            candidate_signal = _integer(candidate.get("signal_dbm"))
+            if candidate_signal is not None and (old_signal is None or candidate_signal > old_signal):
+                for field in ("signal_dbm", "signal", "signal_pct", "link_quality_pct"):
+                    if field in candidate:
+                        old[field] = candidate[field]
+            if candidate["observed_at"] >= old["observed_at"]:
+                for field in (
+                    "ssid", "channel", "channel_num", "band", "frequency_mhz",
+                    "authentication", "encryption", "scan_backend",
+                    "observed_at", "scan_freshness",
+                ):
+                    if candidate.get(field) not in (None, ""):
+                        old[field] = candidate[field]
 
         with self._connect() as db:
             db.execute(
                 """INSERT INTO scan_sessions
                    (id, started_at, source, adapter_name, interface_guid, ap_count)
                    VALUES (?, ?, ?, ?, ?, ?)""",
-                (session_id, observed_at, str(source), str(adapter_name), str(interface_guid), len(unique)),
+                (session_id, session_recorded_at, str(source), str(adapter_name), str(interface_guid), len(unique)),
             )
             for bssid, row in unique.items():
                 ssid = str(row.get("ssid") or "")
                 signal_dbm = _integer(row.get("signal_dbm"))
                 if signal_dbm is None:
-                    # A generic signal field may be a percentage (Windows WLAN)
-                    # or dBm text; never treat "80%" as +80 dBm.
                     signal_text = str(row.get("signal") or "")
                     match = re.search(r"(-?\d+)\s*dBm\b", signal_text, re.IGNORECASE)
                     signal_dbm = int(match.group(1)) if match else None
@@ -196,6 +224,8 @@ class HistoryStore:
                 authentication = str(row.get("authentication") or "Unknown")
                 encryption = str(row.get("encryption") or "Unknown")
                 backend = str(row.get("scan_backend") or source)
+                observed_at = _normalize_observed_at(row.get("observed_at"), session_recorded_at)
+                scan_freshness = str(row.get("scan_freshness") or "timestamp-unavailable")
 
                 db.execute(
                     """INSERT INTO access_points
@@ -205,7 +235,7 @@ class HistoryStore:
                        VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT(bssid) DO UPDATE SET
                          ssid=excluded.ssid,
-                         last_seen=excluded.last_seen,
+                         last_seen=MAX(access_points.last_seen, excluded.last_seen),
                          scan_count=access_points.scan_count + 1,
                          last_signal_dbm=excluded.last_signal_dbm,
                          last_link_quality_pct=excluded.last_link_quality_pct,
@@ -220,10 +250,10 @@ class HistoryStore:
                 db.execute(
                     """INSERT INTO scan_observations
                        (session_id, bssid, observed_at, signal_dbm, link_quality_pct,
-                        channel_num, band, authentication, encryption, scan_backend)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        channel_num, band, authentication, encryption, scan_backend, scan_freshness)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (session_id, bssid, observed_at, signal_dbm, link_quality, channel,
-                     band, authentication, encryption, backend),
+                     band, authentication, encryption, backend, scan_freshness),
                 )
                 finding = classify_security(authentication, encryption)
                 if finding["level"] in {"CRITICAL", "HIGH", "MEDIUM"}:
