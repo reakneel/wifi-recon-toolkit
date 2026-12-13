@@ -42,8 +42,8 @@ def make_rsn_ie():
     oui = b"\x00\x0f\xac"
     body = (
         b"\x01\x00" + oui + b"\x04"
-        + b"\\x01\\x00" + oui + b"\\x04"
-        + b"\\x01\\x00" + oui + b"\x02"
+        + b"\x01\x00" + oui + b"\x04"
+        + b"\x01\x00" + oui + b"\x02"
         + b"\x00\x00"
     )
     return bytes([48, len(body)]) + body
