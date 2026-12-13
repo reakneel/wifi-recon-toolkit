@@ -192,17 +192,22 @@ class HistoryStore:
             )
             old_signal = _integer(old.get("signal_dbm"))
             candidate_signal = _integer(candidate.get("signal_dbm"))
-            if candidate_signal is not None and (old_signal is None or candidate_signal > old_signal):
-                for field in ("signal_dbm", "signal", "signal_pct", "link_quality_pct"):
-                    if field in candidate:
-                        old[field] = candidate[field]
-            if candidate["observed_at"] >= old["observed_at"]:
+            candidate_is_newer = candidate["observed_at"] > old["observed_at"]
+            timestamps_equal = candidate["observed_at"] == old["observed_at"]
+            if candidate_is_newer:
                 for field in (
                     "ssid", "channel", "channel_num", "band", "frequency_mhz",
                     "authentication", "encryption", "scan_backend",
+                    "signal_dbm", "signal", "signal_pct", "link_quality_pct",
                     "observed_at", "scan_freshness",
                 ):
                     if candidate.get(field) not in (None, ""):
+                        old[field] = candidate[field]
+            elif timestamps_equal and candidate_signal is not None and (
+                old_signal is None or candidate_signal > old_signal
+            ):
+                for field in ("signal_dbm", "signal", "signal_pct", "link_quality_pct"):
+                    if field in candidate:
                         old[field] = candidate[field]
 
         with self._connect() as db:
