@@ -72,9 +72,20 @@ class HardwareFirstUiTests(unittest.TestCase):
                 "is_virtual": True,
                 "sources": ["Get-NetAdapter"],
             },
+            {
+                "name": "Unknown WLAN",
+                "description": "Generic Wireless Adapter",
+                "display_name": "Unknown WLAN",
+                "status": "Up",
+                "is_wireless": True,
+                "is_physical": None,
+                "is_virtual": None,
+                "sources": ["Get-PnpDevice"],
+            },
         ])
-        self.assertEqual(window.adapter_table.rowCount(), 2)
+        self.assertEqual(window.adapter_table.rowCount(), 3)
         self.assertEqual(window.adapter_combo.count(), 1)
+        self.assertIn("物理属性未知", window.adapter_table.item(2, 8).text())
         selected = window.adapter_combo.currentData()
         self.assertEqual(selected["name"], "WLAN 2")
         self.assertIn("AR9271", window.adapter_table.item(0, 1).text())
