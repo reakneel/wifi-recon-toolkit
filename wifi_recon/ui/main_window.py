@@ -500,7 +500,11 @@ class MainWindow(QMainWindow):
                 )
             except Exception as exc:
                 history_warning = f" · 历史库写入失败：{exc}"
-        self.scan_rows = self.ap_inventory.merge_scan(rows)
+        # The discovery table and CSV must show this scan only. The session
+        # inventory is retained separately so an empty scan cannot look like
+        # a fresh successful scan by leaving old AP rows on screen.
+        self.scan_rows = [dict(row) for row in rows]
+        session_rows = self.ap_inventory.merge_scan(rows)
         self.table.setRowCount(len(self.scan_rows))
         audit_lines = []
         for index, network in enumerate(self.scan_rows):
@@ -533,7 +537,7 @@ class MainWindow(QMainWindow):
                 )
         self.audit.setPlainText("\\n\\n".join(audit_lines) or "本轮没有可供审计的 AP 观测。")
         self.statusBar().showMessage(
-            f"扫描结束 · {len(rows)} 个本轮 AP · {len(self.scan_rows)} 个会话 AP · "
+            f"扫描结束 · {len(rows)} 个本轮 AP · {len(session_rows)} 个会话 AP · "
             f"网卡 {adapter.get('display_name', adapter.get('name', '未知'))}{history_warning}"
         )
         if hasattr(self, "history_table"):
