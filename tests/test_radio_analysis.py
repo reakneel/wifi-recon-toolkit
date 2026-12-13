@@ -30,7 +30,7 @@ class RadioAnalysisTests(unittest.TestCase):
         self.assertEqual(summary["frame_count"], 3)
         self.assertEqual(summary["ap_count"], 3)
         self.assertEqual(summary["channel_distribution"], [{
-            "channel": 6, "ap_count": 2, "beacon_count": 3, "probe_response_count": 1,
+            "band": "未知", "channel": 6, "ap_count": 2, "beacon_count": 3, "probe_response_count": 1,
         }])
         self.assertEqual(summary["signal_summary"], {
             "sample_count": 3, "average_dbm": -54.7,
