@@ -1,7 +1,7 @@
 import unittest
 
 from wifi_recon.core.security_audit import (
-    audit_security, parse_security_information_elements,
+    audit_security, parse_security_information_elements, parse_tshark_security_fields,
 )
 
 
@@ -41,6 +41,23 @@ class SecurityAuditTests(unittest.TestCase):
         self.assertEqual(result["encryption"], "CCMP")
         self.assertEqual(result["security_protocols"], ["RSN"])
         self.assertEqual(audit_security(result["authentication"], result["encryption"])["level"], "MEDIUM")
+
+    def test_tshark_human_readable_akm_and_cipher_names_are_parsed(self):
+        result = parse_tshark_security_fields(
+            privacy_value="1",
+            rsn_akm_value="PSK",
+            rsn_pairwise_value="CCMP",
+            rsn_group_value="CCMP",
+        )
+        self.assertEqual(result["authentication"], "WPA2-Personal")
+        self.assertEqual(result["encryption"], "CCMP")
+        transition = parse_tshark_security_fields(
+            privacy_value="1",
+            rsn_akm_value="PSK, SAE",
+            rsn_pairwise_value="CCMP",
+            rsn_group_value="CCMP",
+        )
+        self.assertEqual(transition["authentication"], "WPA2/WPA3 Transition")
 
     def test_sae_is_identified_as_wpa3(self):
         result = parse_security_information_elements(rsn_ie((8,), 4), privacy_enabled=True)
