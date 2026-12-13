@@ -90,6 +90,20 @@ class HardwareInventoryTests(unittest.TestCase):
         self.assertEqual(ar["driver_provider"], "Qualcomm Atheros Communications Inc.")
         self.assertIn("Win32_PnPSignedDriver", ar["sources"])
 
+    def test_identifies_wireless_adapter_from_windows_hardware_type_even_without_wifi_name(self):
+        rows = parse_windows_adapter_inventory({
+            "cim_adapters": [{
+                "name": "Network Connection 3",
+                "description": "Generic Network Adapter",
+                "adapter_type_id": 9,
+                "physical_adapter": True,
+                "pnp_device_id": r"PCI\\VEN_1234&DEV_5678",
+            }],
+        })
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]["is_wireless"])
+        self.assertTrue(rows[0]["is_physical"])
+
     def test_accepts_json_payload(self):
         rows = parse_windows_adapter_inventory(json.dumps(PAYLOAD))
         self.assertEqual(len(rows), 2)
