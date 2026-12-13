@@ -291,7 +291,7 @@ class MainWindow(QMainWindow):
             ]
             for column, value in enumerate(values):
                 self.table.setItem(index, column, QTableWidgetItem(str(value)))
-            if network.get("scan_backend") == "windows-wlan":
+            if str(network.get("scan_backend", "")).startswith("windows-wlan"):
                 audit_lines.append(
                     f"{network.get('ssid')} | {network.get('bssid')} | "
                     f"{assessment['level']} · {assessment['label']}\n{assessment['advice']}"
@@ -315,8 +315,8 @@ class MainWindow(QMainWindow):
         if not path:
             return
         fields = [
-            "ssid", "bssid", "signal", "signal_pct", "signal_dbm", "channel",
-            "channel_num", "band", "authentication", "encryption", "radio",
+            "ssid", "bssid", "signal", "signal_pct", "signal_dbm", "link_quality_pct", "channel",
+            "channel_num", "band", "frequency_mhz", "privacy_enabled", "authentication", "encryption", "radio",
             "beacon_count", "probe_response_count", "scan_backend",
             "interface_name", "interface_guid", "first_seen", "last_seen", "scan_count",
         ]
