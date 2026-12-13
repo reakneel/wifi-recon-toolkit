@@ -22,7 +22,7 @@ LABELS = {
 
 def _value(line: str, aliases: Iterable[str]):
     for alias in aliases:
-        match = re.match(rf"^\\s*{re.escape(alias)}\\s*:\\s*(.*?)\\s*$", line, re.I)
+        match = re.match(rf"^\s*{re.escape(alias)}\s*:\s*(.*?)\s*$", line, re.I)
         if match:
             return match.group(1).strip()
     return None
@@ -46,8 +46,8 @@ def parse_networks(text: str) -> list[dict]:
             row.update(bssid_data)
         bssid = str(row.get("bssid") or "").strip().lower().replace("-", ":")
         row["bssid"] = bssid or None
-        signal_match = re.search(r"(\\d+)\\s*%", row.get("signal", ""))
-        channel_match = re.search(r"\\d+", row.get("channel", ""))
+        signal_match = re.search(r"(\d+)\s*%", row.get("signal", ""))
+        channel_match = re.search(r"\d+", row.get("channel", ""))
         row["signal_pct"] = int(signal_match.group(1)) if signal_match else None
         row["channel_num"] = int(channel_match.group(0)) if channel_match else None
         row["band"] = ("2.4 GHz" if 1 <= row["channel_num"] <= 14 else
@@ -61,14 +61,14 @@ def parse_networks(text: str) -> list[dict]:
         current, bssid_data = None, None
 
     for line in text.splitlines():
-        match = re.match(r"^\\s*SSID\\s+\\d+\\s*:\\s*(.*)$", line, re.I)
+        match = re.match(r"^\s*SSID\s+\d+\s*:\s*(.*)$", line, re.I)
         if match:
             save_network()
             current = {"ssid": match.group(1).strip() or "(隐藏 SSID)"}
             continue
         if current is None:
             continue
-        match = re.match(r"^\\s*BSSID\\s+\\d+\\s*:\\s*(.*)$", line, re.I)
+        match = re.match(r"^\s*BSSID\s+\d+\s*:\s*(.*)$", line, re.I)
         if match:
             if bssid_data is not None:
                 save_bssid()
@@ -184,7 +184,7 @@ def _scan_managed(adapter: dict, interface: dict) -> tuple[list[dict], str]:
         row["interface_name"] = name
         row["interface_guid"] = _normal_guid(adapter.get("interface_guid"))
     if not rows and not re.search(
-        r"There are\\s+0\\s+networks|没有可用的无线网络|没有找到任何网络|当前没有可用网络",
+        r"There are\s+0\s+networks|没有可用的无线网络|没有找到任何网络|当前没有可用网络",
         raw, re.I,
     ):
         raise RuntimeError(
