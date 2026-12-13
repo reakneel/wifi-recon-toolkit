@@ -194,8 +194,28 @@ def parse_bss_entries(entries: Iterable[WLAN_BSS_ENTRY]) -> list[dict]:
         row = parse_bss_entry(entry, information_elements)
         bssid = row["bssid"]
         old = unique.get(bssid)
-        if old is None or row["signal_dbm"] > old["signal_dbm"]:
+        if old is None:
             unique[bssid] = row
+            continue
+        if row["signal_dbm"] > old["signal_dbm"]:
+            old["signal_dbm"] = row["signal_dbm"]
+            old["signal"] = row["signal"]
+            old["link_quality_pct"] = row["link_quality_pct"]
+        old_seen = old.get("observed_at") or ""
+        new_seen = row.get("observed_at") or ""
+        if new_seen > old_seen:
+            for field in ("observed_at", "channel", "channel_num", "band", "frequency_mhz", "phy_type"):
+                old[field] = row.get(field)
+            if old.get("ssid") == "<隐藏 SSID>" and row.get("ssid") != "<隐藏 SSID>":
+                old["ssid"] = row["ssid"]
+        if row.get("security_ie_present") and (
+            not old.get("security_ie_present") or "AKM unknown" in str(old.get("authentication", ""))
+        ):
+            for field in (
+                "authentication", "encryption", "security_protocols", "akm_suites",
+                "cipher_suites", "privacy_enabled", "security_ie_present",
+            ):
+                old[field] = row.get(field)
     return sorted(unique.values(), key=lambda row: (row["ssid"].casefold(), row["bssid"]))
 
 
