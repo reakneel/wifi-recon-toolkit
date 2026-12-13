@@ -87,7 +87,7 @@ def _require_npcap_raw_80211() -> list[str]:
     if dot11_support is None:
         raise RuntimeError(
             "无法从 Windows 注册表确认 Npcap Dot11Support。请以管理员身份检查 "
-            "HKLM\\SYSTEM\\CurrentControlSet\\Services\\npcap\\Parameters\\Dot11Support，"
+            "HKLM\SYSTEM\CurrentControlSet\Services\npcap\Parameters\Dot11Support，"
             "并重新运行 Npcap 安装程序确认已启用 raw 802.11 / Monitor Mode。"
         )
     service = run_command(["sc.exe", "query", "npcap"], timeout=10)
@@ -98,7 +98,7 @@ def _require_npcap_raw_80211() -> list[str]:
         )
     version = run_command([_tshark_path(), "-v"], timeout=15)
     version_text = version.stdout + version.stderr
-    if version.returncode != 0 or not re.search(r"(?im)^\\s*npcap version\\b", version_text):
+    if version.returncode != 0 or not re.search(r"(?im)^\s*npcap version\b", version_text):
         raise RuntimeError(
             "当前 TShark 没有报告正在使用 Npcap（可能加载了 WinPcap 或其他 pcap 库）。"
             "请修复 Wireshark/Npcap 安装后重试。\n" + version_text
