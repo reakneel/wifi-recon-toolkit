@@ -107,6 +107,7 @@ class MonitorScanTests(unittest.TestCase):
             "interface_path": r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222}",
             "interface_guid": GUID,
         }
+        current_channel = {"value": None}
 
         def command(args, timeout=25):
             if args[0] == "WlanHelper.exe":
@@ -116,23 +117,16 @@ class MonitorScanTests(unittest.TestCase):
                     return CommandResult(args, 0, "Success", "")
                 if args[2:] == ["mode"]:
                     return CommandResult(args, 0, "monitor", "")
-                if args[2:] == ["channel", "1"]:
-                    return CommandResult(args, 0, "Success", "")
-                if args[2:] == ["channel", "6"]:
+                if args[2:] in (["channel", "1"], ["channel", "6"]):
+                    current_channel["value"] = int(args[3])
                     return CommandResult(args, 0, "Success", "")
                 if args[2:] == ["channel"]:
-                    return CommandResult(args, 0, "1" if len([x for x in run.call_args_list if x.args[0][2:] == ["channel", "1"]]) else "6", "")
+                    return CommandResult(args, 0, str(current_channel["value"]), "")
             if args[0] == "tshark.exe":
-                channel = next((x for x in ("1", "6") if f"channel:{x}" in args), None)
-                if channel is None:
-                    # The capture command is associated with the immediately preceding channel set.
-                    channel_calls = [x.args[0][3] for x in run.call_args_list if x.args[0][0] == "WlanHelper.exe" and len(x.args[0]) > 3 and x.args[0][2] == "channel"]
-                    channel = channel_calls[-1]
-                fields = (
-                    "0x0008\\t\\taa:bb:cc:dd:ee:01\\t1\\t-50\\t2412"
-                    if channel == "1" else
-                    "0x0005\\tCafe\\taa:bb:cc:dd:ee:01\\t6\\t-52\\t2437"
-                )
+                if current_channel["value"] == 1:
+                    fields = "\t".join(["0x0008", "", "aa:bb:cc:dd:ee:01", "1", "-50", "2412"])
+                else:
+                    fields = "\t".join(["0x0005", "Cafe", "aa:bb:cc:dd:ee:01", "6", "-52", "2437"])
                 return CommandResult(args, 0, fields, "")
             self.fail(f"Unexpected command: {args}")
 
