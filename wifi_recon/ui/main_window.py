@@ -201,11 +201,18 @@ class MainWindow(QMainWindow):
         self.adapter_combo.clear()
         wireless = [item for item in adapters if item.get("is_wireless")]
         for index, adapter in enumerate(adapters):
-            kind = "无线物理网卡" if adapter.get("is_wireless") and adapter.get("is_physical") else (
-                "无线设备（物理属性待确认）" if adapter.get("is_wireless") else (
-                    "物理网卡" if adapter.get("is_physical") else "虚拟/其他设备"
-                )
-            )
+            if adapter.get("is_wireless") and adapter.get("is_physical") is True:
+                kind = "无线物理网卡"
+            elif adapter.get("is_wireless") and adapter.get("is_physical") is False:
+                kind = "无线虚拟设备"
+            elif adapter.get("is_wireless"):
+                kind = "无线设备（物理属性未知）"
+            elif adapter.get("is_physical") is True:
+                kind = "物理网卡"
+            elif adapter.get("is_physical") is False:
+                kind = "虚拟/其他设备"
+            else:
+                kind = "其他设备（物理属性未知）"
             values = [
                 adapter.get("name") or "(无 Windows 连接名称)",
                 adapter.get("description") or adapter.get("pnp_friendly_name") or "",
