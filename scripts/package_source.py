@@ -52,7 +52,7 @@ def main() -> Path:
     version = match.group(1) if match else "dev"
     output_dir = ROOT / "dist"
     output_dir.mkdir(exist_ok=True)
-    output = output_dir / f"wifi-recon-toolkit-{version}-source.zip"
+    output = output_dir / "wifi-recon-toolkit-hardware-first-source.zip"
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(set(source_files())):
             archive.write(path, path.relative_to(ROOT).as_posix())
