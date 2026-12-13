@@ -23,7 +23,7 @@
 - 当所选无线网卡没有 WLAN 托管接口时，自动模式转向 Npcap。
 - 使用 Windows Interface GUID 映射到 TShark 的 NPF_{GUID}，不凭临时数字编号猜测接口。
 - 通过 Npcap WlanHelper.exe 检查 Monitor Mode 能力、设置 Monitor Mode 和信道。
-- 默认被动扫描 2.4 GHz 信道 1–13，每个信道驻留 1.5 秒；只解析 Beacon / Probe Response 的 SSID、BSSID、信道、频率和 Radiotap RSSI。
+- 默认被动扫描 2.4 GHz 信道 1–14（受驱动/监管域限制的信道会跳过），每个可用信道驻留 1.5 秒；只解析 Beacon / Probe Response 的 SSID、BSSID、信道、频率和 Radiotap RSSI。
 - 不发送探测帧、不注入、不去认证、不干扰网络。
 
 ## 你的硬件测试配置
