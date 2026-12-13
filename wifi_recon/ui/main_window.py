@@ -141,10 +141,10 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.adapter_table)
 
         layout.addWidget(QLabel("附近 AP（托管扫描或实际接收到的 Beacon / Probe Response）"))
-        self.table = QTableWidget(0, 11)
+        self.table = QTableWidget(0, 13)
         self.table.setHorizontalHeaderLabels([
             "SSID", "BSSID", "信号", "信道", "频段", "Beacon", "Probe Response",
-            "认证", "加密", "风险", "扫描后端",
+            "认证", "加密", "风险", "扫描后端", "观察时间（UTC）", "新鲜度",
         ])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
@@ -545,6 +545,10 @@ class MainWindow(QMainWindow):
                 network.get("encryption", ""),
                 assessment["level"] if assessment["level"] != "UNKNOWN" else "信息不足",
                 network.get("scan_backend", ""),
+                network.get("observed_at") or "驱动未提供",
+                {"current-scan": "本轮观察", "timestamp-unavailable": "时间戳不可用"}.get(
+                    network.get("scan_freshness"), "未知"
+                ),
             ]
             for column, value in enumerate(values):
                 self.table.setItem(index, column, QTableWidgetItem(str(value)))
@@ -580,7 +584,7 @@ class MainWindow(QMainWindow):
             "ssid", "bssid", "signal", "signal_pct", "signal_dbm", "link_quality_pct", "channel",
             "channel_num", "band", "frequency_mhz", "privacy_enabled", "authentication", "encryption", "radio",
             "security_protocols", "akm_suites", "cipher_suites", "security_ie_present",
-            "beacon_count", "probe_response_count", "scan_backend",
+            "beacon_count", "probe_response_count", "scan_backend", "observed_at", "scan_freshness",
             "interface_name", "interface_guid", "first_seen", "last_seen", "scan_count",
         ]
         try:
