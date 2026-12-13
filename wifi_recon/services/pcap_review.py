@@ -12,14 +12,19 @@ import shutil
 from pathlib import Path
 
 from wifi_recon.core.commands import run_command
+from wifi_recon.core.security_audit import parse_tshark_security_fields
 
 
 MANAGEMENT_FILTER = "wlan.fc.type_subtype == 8 || wlan.fc.type_subtype == 5"
 FIELD_ARGS = [
     "-T", "fields", "-E", "separator=/t", "-E", "quote=n",
+    "-E", "occurrence=a", "-E", "aggregator=,",
     "-e", "wlan.fc.type_subtype", "-e", "wlan.ssid", "-e", "wlan.bssid",
     "-e", "wlan_radio.channel", "-e", "radiotap.dbm_antsignal",
-    "-e", "wlan_radio.frequency",
+    "-e", "wlan_radio.frequency", "-e", "wlan.fixed.capabilities.privacy",
+    "-e", "wlan.rsn.akms.type", "-e", "wlan.rsn.pcs.type",
+    "-e", "wlan.rsn.gcs.type", "-e", "wlan.wfa.ie.wpa.akms.type",
+    "-e", "wlan.wfa.ie.wpa.ucs", "-e", "wlan.wfa.ie.wpa.mcs",
 ]
 
 
@@ -167,8 +172,9 @@ def parse_80211_rows(text: str) -> dict:
     frame_count = 0
     for line in text.splitlines():
         fields = line.split("\t")
-        fields += [""] * (6 - len(fields))
+        fields += [""] * (13 - len(fields))
         subtype, ssid, bssid, channel, signal, frequency = fields[:6]
+        security = parse_tshark_security_fields(*fields[6:13])
         try:
             subtype_value = int(subtype, 0)
         except (TypeError, ValueError):
@@ -185,6 +191,7 @@ def parse_80211_rows(text: str) -> dict:
             "band": ("2.4 GHz" if channel.isdigit() and 1 <= int(channel) <= 14 else
                      "5 GHz/6 GHz" if channel.isdigit() else "未知"),
             "frequency_mhz": frequency or "",
+            **security,
             "signal_dbm": None,
             "beacon_count": 0,
             "probe_response_count": 0,
@@ -201,6 +208,8 @@ def parse_80211_rows(text: str) -> dict:
                               "5 GHz/6 GHz" if channel.isdigit() else "未知")
         if frequency:
             record["frequency_mhz"] = frequency
+        if security.get("security_ie_present") and not record.get("security_ie_present"):
+            record.update(security)
         try:
             signal_value = int(signal)
         except (TypeError, ValueError):
@@ -301,8 +310,6 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 15), dwell_seconds: fl
         row["signal"] = f"{row['signal_dbm']} dBm" if row["signal_dbm"] is not None else "未知"
         row["channel_num"] = int(row["channel"]) if str(row["channel"]).isdigit() else None
         row["band"] = "2.4 GHz"
-        row["authentication"] = "被动扫描不采集认证信息"
-        row["encryption"] = "被动扫描不采集加密信息"
         row["scan_backend"] = "npcap-monitor"
     log.append(f"扫描结束：发现 {len(rows)} 个唯一 BSSID。")
     if not rows:
