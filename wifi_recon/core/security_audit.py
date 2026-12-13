@@ -1,6 +1,7 @@
 """Parse 802.11 security information elements and apply defensive-only rules."""
 from __future__ import annotations
 
+import re
 import struct
 
 
@@ -177,12 +178,14 @@ def _suite_type_values(value, names: dict[int, str] | None = None) -> set[int]:
     if names:
         result = {
             number for number, label in names.items()
-            if label.casefold() in text
+            if re.search(
+                r"(?<![a-z0-9-])" + re.escape(label.casefold()) + r"(?![a-z0-9-])",
+                text,
+            )
         }
         if result:
             return result
     # Some TShark versions render a vendor suite as 00:50:f2:04.
-    import re
     parts = re.findall(r"[0-9a-fA-F]{2}", str(value or ""))
     return {int(parts[-1], 16)} if len(parts) >= 4 else set()
 
