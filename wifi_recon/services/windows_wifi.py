@@ -186,6 +186,11 @@ def scan_wifi(adapter: dict | None = None, backend: str = "auto",
         raise RuntimeError(
             f"所选设备 {adapter.get('display_name')} 未被识别为无线网卡；请不要对虚拟/有线网卡发起 Wi-Fi 扫描。"
         )
+    if adapter.get("is_physical") is False or adapter.get("is_virtual") is True:
+        raise RuntimeError(
+            f"所选设备 {adapter.get('display_name') or adapter.get('description')} 被 Windows 标记为虚拟/非物理接口；"
+            "请改选真实物理无线网卡。"
+        )
     status = str(adapter.get("status") or adapter.get("pnp_status") or "").casefold()
     if "disabled" in status or "not present" in status or "hardware not present" in status:
         raise RuntimeError(
