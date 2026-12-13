@@ -159,6 +159,10 @@ def parse_windows_adapter_inventory(payload: str | dict) -> list[dict]:
                 "hardware_interface", "virtual", "driver_info",
             }):
                 target[key] = value
+        if pnp_id:
+            by_pnp[pnp_id] = target
+        if guid:
+            by_guid[guid] = target
         target.setdefault("sources", []).append(source.get("source", "Get-NetAdapter"))
 
     for source in _as_list(data.get("pnp_devices")):
