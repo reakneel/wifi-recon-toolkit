@@ -182,12 +182,19 @@ def _monitor_mode_active(adapter: dict) -> bool:
     return result.returncode == 0 and result.stdout.strip().casefold() == "monitor"
 
 
-def scan_wifi(adapter: dict | None = None, backend: str = "auto",
-              monitor_channels=range(1, 15), dwell_seconds: float = 1.5) -> tuple[list[dict], str]:
+def scan_wifi(
+    adapter: dict | None = None, backend: str = "auto",
+    monitor_channels=range(1, 15), dwell_seconds: float = 1.5,
+    progress_callback=None,
+) -> tuple[list[dict], str]:
     """Scan the selected physical adapter using its real available backend."""
     if adapter is None:
-        candidates = [item for item in enumerate_windows_adapters()
-                      if item.get("is_wireless") and item.get("is_physical") is True and item.get("is_virtual") is not True]
+        candidates = [
+            item for item in enumerate_windows_adapters()
+            if item.get("is_wireless")
+            and item.get("is_physical") is True
+            and item.get("is_virtual") is not True
+        ]
         if not candidates:
             raise RuntimeError("没有枚举到可用的无线网卡。请先刷新真实网卡清单并检查驱动/设备管理器。")
         adapter = candidates[0]
@@ -221,15 +228,30 @@ def scan_wifi(adapter: dict | None = None, backend: str = "auto",
                 f"网卡 {adapter.get('display_name')} 当前没有对应的 Windows WLAN 托管接口。"
                 "如果它处于 Monitor Mode，请选择 Npcap Monitor 后端。"
             )
-        return _scan_managed(adapter, managed)
+        if progress_callback:
+            progress_callback(f"正在通过 Windows WLAN API 扫描 {managed.get('name') or managed.get('guid')}……")
+        result = _scan_managed(adapter, managed)
+        if progress_callback:
+            progress_callback(f"Windows WLAN 扫描完成：本轮识别 {len(result[0])} 个 BSSID。")
+        return result
 
     if selected_backend == "monitor":
-        return scan_monitor_adapter(adapter, channels=monitor_channels, dwell_seconds=dwell_seconds)
+        return scan_monitor_adapter(
+            adapter, channels=monitor_channels, dwell_seconds=dwell_seconds,
+            progress_callback=progress_callback,
+        )
 
     if managed and not monitor_active:
-        return _scan_managed(adapter, managed)
-    return scan_monitor_adapter(adapter, channels=monitor_channels, dwell_seconds=dwell_seconds)
-
+        if progress_callback:
+            progress_callback(f"正在通过 Windows WLAN API 扫描 {managed.get('name') or managed.get('guid')}……")
+        result = _scan_managed(adapter, managed)
+        if progress_callback:
+            progress_callback(f"Windows WLAN 扫描完成：本轮识别 {len(result[0])} 个 BSSID。")
+        return result
+    return scan_monitor_adapter(
+        adapter, channels=monitor_channels, dwell_seconds=dwell_seconds,
+        progress_callback=progress_callback,
+    )
 
 def get_interfaces():
     """Return actual adapter records for the UI, not a preformatted placeholder."""
