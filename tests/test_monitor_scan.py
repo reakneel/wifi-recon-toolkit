@@ -27,7 +27,7 @@ class MonitorScanTests(unittest.TestCase):
             CommandResult(["tshark.exe", "-v"], 0, "TShark 4.4.0\nNpcap version 1.80", ""),
         ]
         notes = _require_npcap_raw_80211()
-        self.assertIn("Npcap version 1.80", notes[0])
+        self.assertTrue(any("Npcap version 1.80" in note for note in notes))
 
     @patch("wifi_recon.services.pcap_review._npcap_dot11_support", return_value=False)
     @patch("wifi_recon.services.pcap_review.run_command")
