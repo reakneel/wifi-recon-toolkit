@@ -221,11 +221,15 @@ def parse_windows_adapter_inventory(payload: str | dict) -> list[dict]:
                 row["status"] = row["pnp_status"]
         row["interface_guid"] = _guid(row.get("interface_guid"))
         row["is_wireless"] = _wireless_hint(row)
-        physical_flag = row.get("hardware_interface")
-        if physical_flag is None:
-            physical_flag = row.get("physical_adapter")
-        row["is_physical"] = bool(physical_flag) if physical_flag is not None else None
-        row["is_virtual"] = bool(row.get("virtual")) if row.get("virtual") is not None else False
+        physical_flags = [
+            bool(row[key]) for key in ("hardware_interface", "physical_adapter")
+            if row.get(key) is not None
+        ]
+        row["is_physical"] = (
+            physical_flags[0] if physical_flags and all(value == physical_flags[0] for value in physical_flags)
+            else None
+        )
+        row["is_virtual"] = bool(row["virtual"]) if row.get("virtual") is not None else None
         row["display_name"] = row.get("name") or row.get("description") or row.get("pnp_friendly_name") or "Unknown network device"
         row["sources"] = sorted(set(row.get("sources", [])))
     def status_priority(item: dict) -> int:
