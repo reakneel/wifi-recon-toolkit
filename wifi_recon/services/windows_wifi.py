@@ -182,11 +182,26 @@ def _scan_managed(
 def _monitor_mode_active(adapter: dict) -> bool:
     """Read the selected adapter's current Npcap mode when WlanHelper is available."""
     guid = str(adapter.get("interface_guid") or "").strip().strip("{}")
-    helper = _wlanhelper_path()
-    if not guid or not helper:
+    if not guid:
         return False
-    result = run_command([helper, guid, "mode"], timeout=10)
-    return result.returncode == 0 and result.stdout.strip().casefold() == "monitor"
+    try:
+        helper = _wlanhelper_path()
+        result = run_command([helper, guid, "mode"], timeout=10)
+    except (OSError, RuntimeError):
+        return False
+    return result.returncode == 0 and "monitor" in (result.stdout + result.stderr).casefold()
+
+
+def _monitor_mode_supported(adapter: dict) -> bool:
+    guid = str(adapter.get("interface_guid") or "").strip().strip("{}")
+    if not guid:
+        return False
+    try:
+        helper = _wlanhelper_path()
+        result = run_command([helper, guid, "modes"], timeout=10)
+    except (OSError, RuntimeError):
+        return False
+    return result.returncode == 0 and "monitor" in (result.stdout + result.stderr).casefold()
 
 
 def scan_wifi(
@@ -221,11 +236,11 @@ def scan_wifi(
             f"所选网卡 {adapter.get('display_name')} 当前状态为 {adapter.get('status') or adapter.get('pnp_status')}。"
             "请在 Windows 设备管理器中启用/连接该网卡，再刷新硬件清单。"
         )
-    managed = find_managed_interface(adapter)
-    monitor_active = _monitor_mode_active(adapter)
     selected_backend = backend.casefold()
     if selected_backend not in {"auto", "managed", "monitor"}:
         raise ValueError("扫描后端必须是 auto、managed 或 monitor。")
+    managed = find_managed_interface(adapter)
+    monitor_active = _monitor_mode_active(adapter)
 
     if selected_backend == "managed":
         if monitor_active:
@@ -237,7 +252,7 @@ def scan_wifi(
             )
         if progress_callback:
             progress_callback(f"正在通过 Windows WLAN API 扫描 {managed.get('name') or managed.get('guid')}……")
-        result = _scan_managed(adapter, managed, progress_callback) if progress_callback else _scan_managed(adapter, managed)
+        result = _scan_managed(adapter, managed)
         if progress_callback:
             progress_callback(f"Windows WLAN 扫描完成：本轮识别 {len(result[0])} 个 BSSID。")
         return result
@@ -251,10 +266,32 @@ def scan_wifi(
     if managed and not monitor_active:
         if progress_callback:
             progress_callback(f"正在通过 Windows WLAN API 扫描 {managed.get('name') or managed.get('guid')}……")
-        result = _scan_managed(adapter, managed)
+        try:
+            result = _scan_managed(adapter, managed)
+        except Exception as managed_error:
+            if not _monitor_mode_supported(adapter):
+                raise
+            if progress_callback:
+                progress_callback(
+                    "Windows WLAN 托管扫描失败，驱动支持 Monitor Mode；正在尝试 Npcap 被动扫描……"
+                )
+            try:
+                rows, raw = scan_monitor_adapter(
+                    adapter, channels=monitor_channels, dwell_seconds=dwell_seconds,
+                    progress_callback=progress_callback,
+                )
+            except Exception as monitor_error:
+                raise RuntimeError(
+                    f"Windows WLAN 托管扫描失败：{managed_error}\n"
+                    f"Npcap Monitor 回退也失败：{monitor_error}"
+                ) from monitor_error
+            return rows, (
+                f"Windows WLAN 托管扫描失败，已回退到 Npcap Monitor：{managed_error}\n\n{raw}"
+            )
         if progress_callback:
             progress_callback(f"Windows WLAN 扫描完成：本轮识别 {len(result[0])} 个 BSSID。")
         return result
+
     return scan_monitor_adapter(
         adapter, channels=monitor_channels, dwell_seconds=dwell_seconds,
         progress_callback=progress_callback,
