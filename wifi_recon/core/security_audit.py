@@ -208,12 +208,17 @@ def parse_tshark_security_fields(
 
     rsn_akms = _suite_type_values(rsn_akm_value, AKM_NAMES)
     wpa_akms = _suite_type_values(wpa_akm_value, AKM_NAMES)
-    ciphers = (
+    rsn_ciphers = (
         _suite_type_values(rsn_pairwise_value, CIPHER_NAMES)
         | _suite_type_values(rsn_group_value, CIPHER_NAMES)
-        | _suite_type_values(wpa_pairwise_value, CIPHER_NAMES)
+    )
+    wpa_ciphers = (
+        _suite_type_values(wpa_pairwise_value, CIPHER_NAMES)
         | _suite_type_values(wpa_group_value, CIPHER_NAMES)
     )
+    ciphers = rsn_ciphers | wpa_ciphers
+    rsn_present = bool(rsn_akms or rsn_ciphers or str(rsn_akm_value or "").strip())
+    wpa_present = bool(wpa_akms or wpa_ciphers or str(wpa_akm_value or "").strip())
     cipher_names = sorted({CIPHER_NAMES.get(value, f"Cipher-{value}") for value in ciphers})
 
     if 8 in rsn_akms or 9 in rsn_akms:
@@ -228,6 +233,13 @@ def parse_tshark_security_fields(
         authentication = "WPA-Personal"
     elif wpa_akms & {1, 3}:
         authentication = "WPA-Enterprise"
+    elif rsn_present or wpa_present:
+        protocols_unknown = []
+        if rsn_present:
+            protocols_unknown.append("RSN")
+        if wpa_present:
+            protocols_unknown.append("WPA")
+        authentication = f"{'/'.join(protocols_unknown)} (AKM unknown)"
     elif privacy is False:
         authentication = "Open"
     elif privacy is True:
@@ -242,9 +254,9 @@ def parse_tshark_security_fields(
     else:
         encryption = "Unknown"
     protocols = []
-    if rsn_akms:
+    if rsn_present:
         protocols.append("RSN")
-    if wpa_akms:
+    if wpa_present:
         protocols.append("WPA")
     return {
         "authentication": authentication,
