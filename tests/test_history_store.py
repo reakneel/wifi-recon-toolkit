@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -111,6 +112,49 @@ class HistoryStoreTests(unittest.TestCase):
             self.store.record_geolocated_scan(
                 [], {"latitude": 95, "longitude": 0}
             )
+
+    def test_migrates_existing_history_database_without_losing_old_rows(self):
+        legacy_path = Path(self.temp.name) / "legacy.sqlite3"
+        with sqlite3.connect(legacy_path) as db:
+            db.executescript("""
+                CREATE TABLE scan_sessions (
+                    id TEXT PRIMARY KEY, started_at TEXT NOT NULL,
+                    source TEXT NOT NULL, ap_count INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE access_points (
+                    bssid TEXT PRIMARY KEY, ssid TEXT NOT NULL DEFAULT '',
+                    first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
+                    scan_count INTEGER NOT NULL DEFAULT 0, last_signal_dbm INTEGER,
+                    last_channel_num INTEGER, band TEXT NOT NULL DEFAULT '未知',
+                    authentication TEXT NOT NULL DEFAULT 'Unknown',
+                    encryption TEXT NOT NULL DEFAULT 'Unknown', last_session_id TEXT
+                );
+                CREATE TABLE scan_observations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
+                    bssid TEXT NOT NULL, observed_at TEXT NOT NULL,
+                    signal_dbm INTEGER, channel_num INTEGER,
+                    band TEXT NOT NULL DEFAULT '未知',
+                    authentication TEXT NOT NULL DEFAULT 'Unknown',
+                    encryption TEXT NOT NULL DEFAULT 'Unknown'
+                );
+                CREATE TABLE audit_findings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
+                    bssid TEXT NOT NULL, severity TEXT NOT NULL, label TEXT NOT NULL,
+                    advice TEXT NOT NULL, created_at TEXT NOT NULL
+                );
+                INSERT INTO scan_sessions (id, started_at, source, ap_count)
+                VALUES ('old-session', '2026-12-01T00:00:00+00:00', 'legacy', 1);
+            """)
+        migrated = HistoryStore(legacy_path)
+        self.assertEqual(migrated.list_sessions()[0]["id"], "old-session")
+        new_session = migrated.record_scan([{
+            "ssid": "After migration", "bssid": "aa:bb:cc:dd:ee:44",
+            "signal_pct": 75, "authentication": "WPA2-Personal", "encryption": "CCMP",
+        }], adapter_name="AX200", interface_guid="guid-ax200")
+        session = next(item for item in migrated.list_sessions() if item["id"] == new_session)
+        self.assertEqual(session["adapter_name"], "AX200")
+        self.assertEqual(session["interface_guid"], "guid-ax200")
+        self.assertEqual(migrated.list_access_points()[0]["last_link_quality_pct"], 75)
 
     def test_database_file_can_be_removed_after_operations(self):
         self.store.record_scan([])
