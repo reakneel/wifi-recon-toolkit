@@ -7,7 +7,7 @@ from typing import Iterable
 
 from wifi_recon.core.commands import run_command
 from wifi_recon.services.hardware import enumerate_windows_adapters
-from wifi_recon.services.pcap_review import scan_monitor_adapter
+from wifi_recon.services.pcap_review import _wlanhelper_path, scan_monitor_adapter
 from wifi_recon.services.windows_wlan_api import scan_managed_interface
 
 
@@ -172,6 +172,16 @@ def _scan_managed(adapter: dict, interface: dict) -> tuple[list[dict], str]:
     return rows, message
 
 
+def _monitor_mode_active(adapter: dict) -> bool:
+    """Read the selected adapter's current Npcap mode when WlanHelper is available."""
+    guid = str(adapter.get("interface_guid") or "").strip().strip("{}")
+    helper = _wlanhelper_path()
+    if not guid or not helper:
+        return False
+    result = run_command([helper, guid, "mode"], timeout=10)
+    return result.returncode == 0 and result.stdout.strip().casefold() == "monitor"
+
+
 def scan_wifi(adapter: dict | None = None, backend: str = "auto",
               monitor_channels=range(1, 15), dwell_seconds: float = 1.5) -> tuple[list[dict], str]:
     """Scan the selected physical adapter using its real available backend."""
@@ -198,11 +208,14 @@ def scan_wifi(adapter: dict | None = None, backend: str = "auto",
             "请在 Windows 设备管理器中启用/连接该网卡，再刷新硬件清单。"
         )
     managed = find_managed_interface(adapter)
+    monitor_active = _monitor_mode_active(adapter)
     selected_backend = backend.casefold()
     if selected_backend not in {"auto", "managed", "monitor"}:
         raise ValueError("扫描后端必须是 auto、managed 或 monitor。")
 
     if selected_backend == "managed":
+        if monitor_active:
+            raise RuntimeError("所选网卡当前已处于 Npcap Monitor Mode，不能走 Windows WLAN 托管扫描；请选择 Monitor 后端。")
         if not managed:
             raise RuntimeError(
                 f"网卡 {adapter.get('display_name')} 当前没有对应的 Windows WLAN 托管接口。"
@@ -213,7 +226,7 @@ def scan_wifi(adapter: dict | None = None, backend: str = "auto",
     if selected_backend == "monitor":
         return scan_monitor_adapter(adapter, channels=monitor_channels, dwell_seconds=dwell_seconds)
 
-    if managed:
+    if managed and not monitor_active:
         return _scan_managed(adapter, managed)
     return scan_monitor_adapter(adapter, channels=monitor_channels, dwell_seconds=dwell_seconds)
 
