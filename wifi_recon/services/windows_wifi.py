@@ -209,6 +209,12 @@ def scan_wifi(adapter: dict | None = None, backend: str = "auto",
         raise RuntimeError(
             f"所选设备 {adapter.get('display_name')} 未被识别为无线网卡；请不要对虚拟/有线网卡发起 Wi-Fi 扫描。"
         )
+    status = str(adapter.get("status") or adapter.get("pnp_status") or "").casefold()
+    if "disabled" in status or "not present" in status or "hardware not present" in status:
+        raise RuntimeError(
+            f"所选网卡 {adapter.get('display_name')} 当前状态为 {adapter.get('status') or adapter.get('pnp_status')}。"
+            "请在 Windows 设备管理器中启用/连接该网卡，再刷新硬件清单。"
+        )
     managed = find_managed_interface(adapter)
     selected_backend = backend.casefold()
     if selected_backend not in {"auto", "managed", "monitor"}:
