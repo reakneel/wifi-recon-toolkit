@@ -163,6 +163,7 @@ def _scan_managed(adapter: dict, interface: dict) -> tuple[list[dict], str]:
     raw = ""
     # WLAN scan is asynchronous. Poll the same interface's BSSID list rather
     # than returning the previous cache immediately after "Scan initiated".
+    time.sleep(2)  # avoid treating the pre-scan WLAN cache as a fresh result
     deadline = time.monotonic() + 12
     rows: list[dict] = []
     while True:
