@@ -31,7 +31,7 @@ def _tshark_path() -> str:
 
 
 def _wlanhelper_path() -> str:
-    system_root = os.environ.get("SystemRoot", r"C:\\Windows")
+    system_root = os.environ.get("SystemRoot", r"C:\Windows")
     candidates = [
         Path(system_root) / "System32" / "Npcap" / "WlanHelper.exe",
         Path(system_root) / "SysWOW64" / "Npcap" / "WlanHelper.exe",
@@ -62,7 +62,7 @@ def parse_capture_interfaces(text: str) -> list[dict]:
     """Parse TShark -D while preserving the stable NPF GUID."""
     interfaces = []
     for line in text.splitlines():
-        match = re.match(r"^\s*(\\d+)\\.\\s+(.+?)\\s*$", line)
+        match = re.match(r"^\s*(\d+)\.\s+(.+?)\s*$", line)
         if not match:
             continue
         name = match.group(2)
