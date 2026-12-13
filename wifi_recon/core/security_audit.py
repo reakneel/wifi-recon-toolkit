@@ -208,6 +208,7 @@ def parse_tshark_security_fields(
     wpa_akm_value="",
     wpa_pairwise_value="",
     wpa_group_value="",
+    rsn_version_value="",
 ) -> dict:
     """Interpret TShark-decoded Beacon/Probe Response security fields."""
     privacy = None
@@ -250,6 +251,8 @@ def parse_tshark_security_fields(
         if wpa_present:
             protocols_unknown.append("WPA")
         authentication = f"{'/'.join(protocols_unknown)} (AKM unknown)"
+    elif rsn_present:
+        authentication = "RSN (AKM unknown)"
     elif privacy is False:
         authentication = "Open"
     elif privacy is True:
