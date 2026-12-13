@@ -79,6 +79,13 @@ class SecurityAuditTests(unittest.TestCase):
         self.assertEqual(result["encryption"], "CCMP")
         self.assertEqual(result["security_protocols"], ["RSN"])
 
+    def test_rsn_version_alone_preserves_unknown_security_protocol(self):
+        result = parse_tshark_security_fields(
+            privacy_value="1", rsn_version_value="1",
+        )
+        self.assertEqual(result["authentication"], "RSN (AKM unknown)")
+        self.assertEqual(result["security_protocols"], ["RSN"])
+
     def test_sae_is_identified_as_wpa3(self):
         result = parse_security_information_elements(rsn_ie((8,), 4), privacy_enabled=True)
         self.assertEqual(result["authentication"], "WPA3-Personal")
