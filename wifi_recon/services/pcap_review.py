@@ -180,6 +180,23 @@ def review_capture(path):
     return result.stdout or result.stderr or "文件已读取，但没有可显示的协议统计。"
 
 
+def _band_for_radio(channel: str, frequency_mhz: str) -> str:
+    try:
+        frequency = int(float(frequency_mhz))
+    except (TypeError, ValueError):
+        frequency = None
+    if frequency is not None:
+        if 2400 <= frequency < 2500:
+            return "2.4 GHz"
+        if 4900 <= frequency < 5925:
+            return "5 GHz"
+        if 5925 <= frequency <= 7125:
+            return "6 GHz"
+    if str(channel).isdigit():
+        return "2.4 GHz" if 1 <= int(channel) <= 14 else "5 GHz/6 GHz"
+    return "未知"
+
+
 def parse_80211_rows(text: str) -> dict:
     """Parse Beacon / Probe Response fields from one channel capture."""
     records: dict[str, dict] = {}
@@ -213,8 +230,7 @@ def parse_80211_rows(text: str) -> dict:
             "bssid": normalized_bssid,
             "channel": channel or "未知",
             "channel_num": int(channel) if channel.isdigit() else None,
-            "band": ("2.4 GHz" if channel.isdigit() and 1 <= int(channel) <= 14 else
-                     "5 GHz/6 GHz" if channel.isdigit() else "未知"),
+            "band": _band_for_radio(channel, frequency),
             "frequency_mhz": frequency or "",
             **security,
             "signal_dbm": None,
@@ -235,10 +251,10 @@ def parse_80211_rows(text: str) -> dict:
         if channel:
             record["channel"] = channel
             record["channel_num"] = int(channel) if channel.isdigit() else None
-            record["band"] = ("2.4 GHz" if channel.isdigit() and 1 <= int(channel) <= 14 else
-                              "5 GHz/6 GHz" if channel.isdigit() else "未知")
+            record["band"] = _band_for_radio(channel, frequency or record.get("frequency_mhz", ""))
         if frequency:
             record["frequency_mhz"] = frequency
+            record["band"] = _band_for_radio(channel or record.get("channel", ""), frequency)
         if observed_at and (not record.get("observed_at") or observed_at > record["observed_at"]):
             record["observed_at"] = observed_at
         current_security_incomplete = "AKM unknown" in str(record.get("authentication", ""))
