@@ -467,8 +467,6 @@ class MainWindow(QMainWindow):
         )
 
     def _start_wifi_scan(self):
-        self.latest_scan_rows = []
-        self.last_history_session = None
         adapter = self.adapter_combo.currentData()
         if not isinstance(adapter, dict):
             QMessageBox.warning(self, "没有可扫描网卡", "请先刷新并确认 Windows 已枚举到真实无线网卡。")
@@ -490,6 +488,8 @@ class MainWindow(QMainWindow):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
+        self.latest_scan_rows = []
+        self.last_history_session = None
         self._async(lambda: scan_wifi(adapter, backend=backend), self._show_scan)
 
     def _show_scan(self, result):
