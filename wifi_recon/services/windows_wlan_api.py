@@ -186,7 +186,11 @@ def parse_bss_entry(entry: WLAN_BSS_ENTRY, information_elements: bytes = b"") ->
 def parse_bss_entries(entries: list[tuple[WLAN_BSS_ENTRY, bytes]]) -> list[dict]:
     """Deduplicate by BSSID, keeping signal and metadata from the latest observation."""
     unique: dict[str, dict] = {}
-    for entry, ies in entries:
+    for item in entries:
+        if isinstance(item, tuple) and len(item) == 2:
+            entry, ies = item
+        else:
+            entry, ies = item, b""
         row = parse_bss_entry(entry, ies)
         bssid = row["bssid"]
         old = unique.get(bssid)
