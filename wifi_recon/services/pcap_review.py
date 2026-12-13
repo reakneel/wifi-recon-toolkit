@@ -92,7 +92,7 @@ def _require_npcap_raw_80211() -> list[str]:
     if dot11_support is None:
         raise RuntimeError(
             "无法从 Windows 注册表确认 Npcap Dot11Support。请以管理员身份检查 "
-            "HKLM\SYSTEM\CurrentControlSet\Services\npcap\Parameters\Dot11Support，"
+            r"HKLM\SYSTEM\CurrentControlSet\Services\npcap\Parameters\Dot11Support，"
             "并重新运行 Npcap 安装程序确认已启用 raw 802.11 / Monitor Mode。"
         )
     service = run_command(["sc.exe", "query", "npcap"], timeout=10)
@@ -332,18 +332,50 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 15), dwell_seconds: fl
     return rows, "\n".join(log)
 
 
-def capture_passive_80211(interface_path: str, output_path: str, duration_seconds: int = 30):
-    """Save a passive raw 802.11 capture from an explicitly selected Npcap path."""
+def capture_passive_80211(
+    interface_path: str,
+    output_path: str,
+    duration_seconds: int = 30,
+    channel: int = 6,
+):
+    """Set the mapped adapter to Monitor Mode/channel and save a raw 802.11 capture."""
     if not isinstance(interface_path, str) or not interface_path.startswith(r"\Device\NPF_"):
         raise ValueError("必须选择已枚举的 Npcap 无线接口，不能使用猜测的数字编号。")
     if not 5 <= int(duration_seconds) <= 300:
         raise ValueError("抓包时长必须在 5–300 秒之间。")
+    if not 1 <= int(channel) <= 14:
+        raise ValueError("AR9271 2.4 GHz 抓包信道必须在 1–14 之间。")
+    guid_match = re.search(r"NPF_\{?([0-9a-fA-F-]{36})\}?", interface_path, re.I)
+    if not guid_match:
+        raise ValueError("所选 Npcap 接口没有稳定的 Windows GUID，拒绝使用不确定的接口编号。")
+    guid = _normal_guid(guid_match.group(1))
     target = Path(output_path).expanduser().resolve()
     if target.suffix.casefold() not in {".pcap", ".pcapng"}:
         raise ValueError("输出文件扩展名必须为 .pcap 或 .pcapng。")
     if not _is_admin():
         raise RuntimeError("Npcap 被动抓包需要管理员权限。请以管理员身份启动本程序后重试。")
     _require_npcap_raw_80211()
+    helper = _wlanhelper_path()
+    modes = run_command([helper, guid, "modes"], timeout=10)
+    if modes.returncode != 0 or "monitor" not in (modes.stdout + modes.stderr).casefold():
+        raise RuntimeError("所选 Npcap 接口没有向 WlanHelper 暴露 Monitor Mode。")
+    mode = run_command([helper, guid, "mode", "monitor"], timeout=15)
+    if mode.returncode != 0:
+        raise RuntimeError(mode.stderr or mode.stdout or "无法切换到 Monitor Mode。")
+    verified_mode = run_command([helper, guid, "mode"], timeout=10)
+    if verified_mode.returncode != 0 or "monitor" not in (verified_mode.stdout + verified_mode.stderr).casefold():
+        raise RuntimeError("WlanHelper 未能确认 Monitor Mode，已停止抓包。")
+    channel_result = run_command([helper, guid, "channel", str(int(channel))], timeout=10)
+    if channel_result.returncode != 0:
+        raise RuntimeError(channel_result.stderr or channel_result.stdout or f"无法设置抓包信道 {channel}。")
+    channel_state = run_command([helper, guid, "channel"], timeout=10)
+    channel_text = channel_state.stdout + " " + channel_state.stderr
+    channel_match = re.search(r"(?<!\d)(\d{1,3})(?!\d)", channel_text)
+    actual_channel = int(channel_match.group(1)) if channel_match else None
+    if channel_state.returncode != 0 or actual_channel != int(channel):
+        raise RuntimeError(
+            f"抓包信道回读不一致：请求 {channel}，驱动返回 {actual_channel or '未知'}。"
+        )
     target.parent.mkdir(parents=True, exist_ok=True)
     result = run_command([
         _tshark_path(), "-I", "-i", interface_path,
