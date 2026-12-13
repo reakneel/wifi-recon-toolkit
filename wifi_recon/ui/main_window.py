@@ -327,12 +327,12 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"BLE 被动扫描完成 · {len(rows)} 个设备")
 
     def _import_nmea(self):
-        self.gps_fixes = []
-        self.gps_fix_combo.clear()
         path, _ = QFileDialog.getOpenFileName(
             self, "导入 NMEA GPS 日志", "", "NMEA logs (*.nmea *.log *.txt);;All files (*.*)"
         )
         if path:
+            self.gps_fixes = []
+            self.gps_fix_combo.clear()
             self._async(lambda: parse_nmea_file(path), self._show_nmea_report)
 
     def _show_nmea_report(self, report: dict):
