@@ -164,7 +164,7 @@ def audit_security(authentication: str, encryption: str) -> dict:
         }
     if "wep" in auth or "wep" in cipher:
         return {
-            "level": "HIGH", "label": "WEP / 不安全加密",
+            "level": "CRITICAL", "label": "WEP / 不安全加密",
             "advice": "WEP 已不安全，应升级到 WPA2-AES 或 WPA3。",
         }
     if "legacy privacy" in auth:
@@ -174,7 +174,7 @@ def audit_security(authentication: str, encryption: str) -> dict:
         }
     if "tkip" in cipher:
         return {
-            "level": "MEDIUM", "label": "TKIP 兼容加密",
+            "level": "HIGH", "label": "TKIP 兼容加密",
             "advice": "TKIP 属于旧式加密套件；建议配置 WPA2-AES/CCMP 或 WPA3。",
         }
     if "wpa3" in auth or auth == "owe":
@@ -184,12 +184,12 @@ def audit_security(authentication: str, encryption: str) -> dict:
         }
     if "wpa" in auth and "wpa2" not in auth and "wpa3" not in auth:
         return {
-            "level": "MEDIUM", "label": "旧版 WPA",
+            "level": "HIGH", "label": "旧版 WPA",
             "advice": "观察到旧版 WPA；建议升级到 WPA2-AES 或 WPA3。",
         }
     if "wpa2" in auth or "rsn" in auth:
         return {
-            "level": "LOW", "label": "WPA2/RSN 加密",
+            "level": "MEDIUM", "label": "WPA2/RSN 加密",
             "advice": "观察到 WPA2/RSN；优先使用 AES/CCMP，禁用 TKIP，并使用强密码。",
         }
     return {
