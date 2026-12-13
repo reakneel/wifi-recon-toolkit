@@ -221,7 +221,7 @@ def scan_wifi(
             raise RuntimeError("没有枚举到可用的无线网卡。请先刷新真实网卡清单并检查驱动/设备管理器。")
         adapter = candidates[0]
 
-    if not adapter.get("is_wireless", True):
+    if adapter.get("is_wireless") is not True:
         raise RuntimeError(
             f"所选设备 {adapter.get('display_name')} 未被识别为无线网卡；请不要对虚拟/有线网卡发起 Wi-Fi 扫描。"
         )
