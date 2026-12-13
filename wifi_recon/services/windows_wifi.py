@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import re
-import time
 from datetime import datetime, timezone
 from typing import Iterable
 
 from wifi_recon.core.commands import run_command
 from wifi_recon.services.hardware import enumerate_windows_adapters
 from wifi_recon.services.pcap_review import scan_monitor_adapter
+from wifi_recon.services.windows_wlan_api import scan_managed_interface
 
 
 LABELS = {
@@ -151,51 +151,25 @@ def _check_wlan_service() -> None:
         )
 
 
-def _scan_managed(adapter: dict, interface: dict, poll_attempts: int = 12) -> tuple[list[dict], str]:
+def _scan_managed(adapter: dict, interface: dict) -> tuple[list[dict], str]:
+    """Use WlanScan completion notification and WlanGetNetworkBssList for fresh AP data."""
     _check_wlan_service()
     name = str(interface.get("name") or adapter.get("name") or "").strip()
-    if not name:
-        raise RuntimeError("Windows WLAN 托管接口没有可用名称，无法发起扫描。")
-    start = run_command(["netsh", "wlan", "scan", f"interface={name}"], timeout=20)
-    if start.returncode != 0:
-        raise RuntimeError(
-            f"无法在真实网卡 {name} 上启动 WLAN 扫描：{start.stderr or start.stdout}"
-        )
-
-    raw = ""
-    # WLAN scan is asynchronous. Poll the same interface's BSSID list rather
-    # than returning the previous cache immediately after "Scan initiated".
-    time.sleep(2)  # avoid treating the pre-scan WLAN cache as a fresh result
-    if not 1 <= int(poll_attempts) <= 30:
-        raise ValueError("WLAN 扫描轮询次数必须在 1–30 之间。")
-    rows: list[dict] = []
-    for attempt in range(int(poll_attempts)):
-        result = run_command([
-            "netsh", "wlan", "show", "networks", "mode=bssid", f"interface={name}",
-        ], timeout=20)
-        if result.returncode != 0:
-            raise RuntimeError(
-                f"无法读取网卡 {name} 的扫描结果：{result.stderr or result.stdout}"
-            )
-        raw = result.stdout
-        rows = parse_networks(raw)
-        if rows or attempt == int(poll_attempts) - 1:
-            break
-        time.sleep(1)
-
+    guid = _normal_guid(adapter.get("interface_guid") or interface.get("guid"))
+    if not guid:
+        raise RuntimeError(f"托管网卡 {name or '未知'} 没有 Interface GUID，无法调用 Native WLAN API。")
+    rows = scan_managed_interface(guid, timeout_seconds=8.0)
     for row in rows:
-        row["scan_backend"] = "windows-wlan"
+        row["scan_backend"] = "windows-wlan-native"
         row["interface_name"] = name
-        row["interface_guid"] = _normal_guid(adapter.get("interface_guid"))
-    if not rows and not re.search(
-        r"There are\s+0\s+networks|没有可用的无线网络|没有找到任何网络|当前没有可用网络",
-        raw, re.I,
-    ):
-        raise RuntimeError(
-            f"网卡 {name} 的扫描命令已执行，但返回内容无法解析成 AP。\n"
-            "请将诊断页的 netsh 原始输出交给开发者，不要把空结果视为扫描成功。\n" + raw
-        )
-    return rows, f"扫描后端：Windows WLAN · 接口：{name} · 发现 {len(rows)} 个 BSSID。\n{raw}"
+        row["interface_guid"] = guid
+    message = (
+        f"扫描后端：Windows Native WLAN API · 接口：{name} · "
+        f"扫描完成通知已收到 · 读取 {len(rows)} 个 BSSID。"
+    )
+    if not rows:
+        message += " 本轮 BSS 列表为空；未使用扫描前缓存填充结果。"
+    return rows, message
 
 
 def scan_wifi(adapter: dict | None = None, backend: str = "auto",
