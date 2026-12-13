@@ -98,7 +98,7 @@ def _require_npcap_raw_80211() -> list[str]:
         )
     version = run_command([_tshark_path(), "-v"], timeout=15)
     version_text = version.stdout + version.stderr
-    if version.returncode != 0 or "npcap version" not in version_text.casefold():
+    if version.returncode != 0 or not re.search(r"(?im)^\\s*npcap version\\b", version_text):
         raise RuntimeError(
             "当前 TShark 没有报告正在使用 Npcap（可能加载了 WinPcap 或其他 pcap 库）。"
             "请修复 Wireshark/Npcap 安装后重试。\n" + version_text
