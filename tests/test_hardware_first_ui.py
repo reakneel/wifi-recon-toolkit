@@ -61,7 +61,7 @@ class HardwareFirstUiTests(unittest.TestCase):
                 "if_index": 7,
                 "pnp_device_id": "USB\\\\VID_0CF3&PID_9271",
                 "sources": ["Win32_NetworkAdapter", "Get-NetAdapter", "Get-PnpDevice", "Win32_PnPSignedDriver"],
-            }
+            },
             {
                 "name": "Wi-Fi Direct",
                 "description": "Microsoft Wi-Fi Direct Virtual Adapter",
