@@ -105,17 +105,16 @@ class WindowsWifiParserTests(unittest.TestCase):
         self.assertIn("interface=Wi-Fi", run.call_args_list[1].args[0])
         self.assertIn("发现 2 个 BSSID", raw)
 
-    @patch("wifi_recon.services.windows_wifi.time.monotonic", side_effect=[0, 13])
     @patch("wifi_recon.services.windows_wifi.time.sleep")
     @patch("wifi_recon.services.windows_wifi.run_command")
-    def test_managed_scan_reports_real_zero_network_result(self, run, _sleep, _clock):
+    def test_managed_scan_reports_real_zero_network_result(self, run, _sleep):
         from wifi_recon.services.windows_wifi import _scan_managed
         run.side_effect = [
             CommandResult(["sc.exe"], 0, "STATE : 4 RUNNING", ""),
             CommandResult(["netsh"], 0, "Scan initiated.", ""),
             CommandResult(["netsh"], 0, "There are 0 networks currently visible.", ""),
         ]
-        rows, raw = _scan_managed({"name": "Wi-Fi"}, {"name": "Wi-Fi"})
+        rows, raw = _scan_managed({"name": "Wi-Fi"}, {"name": "Wi-Fi"}, poll_attempts=1)
         self.assertEqual(rows, [])
         self.assertIn("发现 0 个 BSSID", raw)
 
