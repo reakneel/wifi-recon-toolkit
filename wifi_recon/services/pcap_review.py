@@ -389,6 +389,9 @@ def scan_monitor_adapter(
                     ):
                         current[field] = row.get(field)
                 current["channel"] = row["channel"]
+                current["channel_num"] = row.get("channel_num")
+                current["band"] = row.get("band")
+                current["frequency_mhz"] = row.get("frequency_mhz")
                 if row.get("observed_at") and (
                     not current.get("observed_at") or row["observed_at"] > current["observed_at"]
                 ):
