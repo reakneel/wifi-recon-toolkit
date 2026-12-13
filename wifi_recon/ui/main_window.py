@@ -271,9 +271,7 @@ class MainWindow(QMainWindow):
         widget, layout = QWidget(), QVBoxLayout()
         controls = QHBoxLayout()
         ble_button = QPushButton("扫描附近 BLE（被动广播）")
-        ble_button.clicked.connect(lambda: self._async(
-            lambda: scan_nearby_ble(8.0), self._show_ble_scan
-        ))
+        ble_button.clicked.connect(self._start_ble_scan)
         nmea_button = QPushButton("导入 NMEA GPS 日志")
         nmea_button.clicked.connect(self._import_nmea)
         export_button = QPushButton("关联当前扫描并导出 GeoJSON")
@@ -306,6 +304,12 @@ class MainWindow(QMainWindow):
         widget.setLayout(layout)
         self.tabs.addTab(widget, "无线环境测绘")
 
+    def _start_ble_scan(self):
+        self.bluetooth_rows = []
+        self.ble_table.setRowCount(0)
+        self.environment_log.setPlainText("正在进行 8 秒 BLE 被动广播扫描……")
+        self._async(lambda: scan_nearby_ble(8.0), self._show_ble_scan)
+
     def _show_ble_scan(self, rows: list[dict]):
         self.bluetooth_rows = [dict(row) for row in rows]
         self.ble_table.setRowCount(len(rows))
@@ -323,6 +327,8 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"BLE 被动扫描完成 · {len(rows)} 个设备")
 
     def _import_nmea(self):
+        self.gps_fixes = []
+        self.gps_fix_combo.clear()
         path, _ = QFileDialog.getOpenFileName(
             self, "导入 NMEA GPS 日志", "", "NMEA logs (*.nmea *.log *.txt);;All files (*.*)"
         )
@@ -461,6 +467,8 @@ class MainWindow(QMainWindow):
         )
 
     def _start_wifi_scan(self):
+        self.latest_scan_rows = []
+        self.last_history_session = None
         adapter = self.adapter_combo.currentData()
         if not isinstance(adapter, dict):
             QMessageBox.warning(self, "没有可扫描网卡", "请先刷新并确认 Windows 已枚举到真实无线网卡。")
