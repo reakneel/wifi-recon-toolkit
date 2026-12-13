@@ -536,20 +536,20 @@ class MainWindow(QMainWindow):
             if assessment["level"] != "UNKNOWN":
                 audit_lines.append(
                     f"{network.get('ssid')} | {network.get('bssid')} | "
-                    f"{assessment['level']} · {assessment['label']}\\n{assessment['advice']}"
+                    f"{assessment['level']} · {assessment['label']}\n{assessment['advice']}"
                 )
             else:
                 audit_lines.append(
-                    f"{network.get('ssid')} | {network.get('bssid')} | 安全信息不足\\n"
+                    f"{network.get('ssid')} | {network.get('bssid')} | 安全信息不足\n"
                     "本轮未取得可验证的认证/加密信息；未将其推断为开放网络。"
                 )
-        self.audit.setPlainText("\\n\\n".join(audit_lines) or "本轮没有可供审计的 AP 观测。")
+        self.audit.setPlainText("\n\n".join(audit_lines) or "本轮没有可供审计的 AP 观测。")
+        if hasattr(self, "history_table"):
+            self._refresh_history()
         self.statusBar().showMessage(
             f"扫描结束 · {len(rows)} 个本轮 AP · {len(session_rows)} 个会话 AP · "
             f"网卡 {adapter.get('display_name', adapter.get('name', '未知'))}{history_warning}"
         )
-        if hasattr(self, "history_table"):
-            self._refresh_history()
         self.scan_log.setPlainText(raw)
 
     def _export_scan(self):
