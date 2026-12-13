@@ -342,8 +342,9 @@ class MainWindow(QMainWindow):
             lines.append(
                 f"{item.get('display_name')} | {item.get('description')} | "
                 f"状态={item.get('status')} | MAC={item.get('mac')} | "
-                f"GUID={item.get('interface_guid')} | 无线={item.get('is_wireless')} | "
-                f"物理={item.get('is_physical')}"
+                f"GUID={item.get('interface_guid')} | PnP={item.get('pnp_device_id')} | "
+                f"驱动={item.get('driver_provider')} {item.get('driver_version')} | "
+                f"无线={item.get('is_wireless')} | 物理={item.get('is_physical')}"
             )
         lines.extend([
             "", "=== Windows WLAN 托管接口原始输出 ===",
