@@ -110,6 +110,12 @@ class SecurityAuditTests(unittest.TestCase):
         self.assertEqual(opened["authentication"], "Open")
         self.assertEqual(opened["encryption"], "None")
 
+    def test_rsn_presence_with_missing_akm_remains_unknown_not_legacy_or_open(self):
+        result = parse_tshark_security_fields("1", "", "", "", "", "", "", "1")
+        self.assertEqual(result["authentication"], "RSN (AKM unknown)")
+        self.assertEqual(result["security_protocols"], ["RSN"])
+        self.assertEqual(audit_security(result["authentication"], result["encryption"])["level"], "UNKNOWN")
+
     def test_malformed_ie_is_not_treated_as_open(self):
         result = parse_security_information_elements(bytes([48, 20, 1, 0]), privacy_enabled=True)
         self.assertEqual(result["authentication"], "Legacy Privacy")
