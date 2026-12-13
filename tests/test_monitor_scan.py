@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from wifi_recon.core.commands import CommandResult
-from wifi_recon.services.pcap_review import scan_monitor_adapter
+from wifi_recon.services.pcap_review import scan_monitor_adapter, _read_channel_number
 
 
 GUID = "22222222-2222-2222-2222-222222222222"
@@ -17,6 +17,11 @@ ADAPTER = {
 
 
 class MonitorScanTests(unittest.TestCase):
+    def test_channel_readback_parser_ignores_frequency_numbers(self):
+        self.assertEqual(_read_channel_number("Current channel: 6 (2437 MHz)"), 6)
+        self.assertEqual(_read_channel_number("14"), 14)
+        self.assertIsNone(_read_channel_number("2.437 GHz"))
+
     @patch("wifi_recon.services.pcap_review._npcap_dot11_support", return_value=True)
     @patch("wifi_recon.services.pcap_review._tshark_path", return_value="tshark.exe")
     @patch("wifi_recon.services.pcap_review.run_command")
