@@ -233,6 +233,18 @@ class NpcapParserTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "无法安全映射"):
             match_capture_interface({"name": "AR9271"}, [])
 
+    def test_hidden_beacon_and_named_probe_response_are_one_bssid(self):
+        text = (
+            "0x0008\t\taa:bb:cc:dd:ee:01\t6\t-48\t2437\n"
+            "0x0005\tCafe\taa:bb:cc:dd:ee:01\t6\t-52\t2437"
+        )
+        parsed = parse_80211_rows(text)
+        self.assertEqual(parsed["frame_count"], 2)
+        self.assertEqual(len(parsed["networks"]), 1)
+        self.assertEqual(parsed["networks"][0]["ssid"], "Cafe")
+        self.assertEqual(parsed["networks"][0]["beacon_count"], 1)
+        self.assertEqual(parsed["networks"][0]["probe_response_count"], 1)
+
     def test_parses_real_beacon_and_probe_response_rows(self):
         text = (
             "0x0008\tCafe\taa:bb:cc:dd:ee:01\t6\t-48\t2437\n"
