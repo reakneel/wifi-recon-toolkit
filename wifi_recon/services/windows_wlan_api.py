@@ -13,6 +13,8 @@ import uuid
 from ctypes import POINTER, Structure, byref, c_int32, c_uint8, c_uint16, c_uint32, c_uint64, c_void_p
 from typing import Iterable
 
+from wifi_recon.core.security_audit import parse_security_information_elements
+
 
 DWORD = c_uint32
 BOOL = c_int32
@@ -108,7 +110,7 @@ def channel_from_frequency_khz(frequency_khz: int) -> tuple[int | None, str, int
     return None, "未知", mhz
 
 
-def parse_bss_entry(entry: WLAN_BSS_ENTRY) -> dict:
+def parse_bss_entry(entry: WLAN_BSS_ENTRY, information_elements: bytes = b"") -> dict:
     """Convert one WLAN_BSS_ENTRY into an AP row without inventing security data."""
     length = min(int(entry.dot11Ssid.uSSIDLength), DOT11_SSID_MAX_LENGTH)
     ssid_bytes = bytes(entry.dot11Ssid.ucSSID[:length])
@@ -117,6 +119,7 @@ def parse_bss_entry(entry: WLAN_BSS_ENTRY) -> dict:
     channel, band, frequency_mhz = channel_from_frequency_khz(entry.ulChCenterFrequency)
     rssi = int(entry.lRssi)
     privacy_enabled = bool(int(entry.usCapabilityInformation) & 0x0010)
+    security = parse_security_information_elements(information_elements, privacy_enabled)
     return {
         "ssid": ssid,
         "bssid": bssid,
@@ -127,9 +130,7 @@ def parse_bss_entry(entry: WLAN_BSS_ENTRY) -> dict:
         "channel_num": channel,
         "band": band,
         "frequency_mhz": frequency_mhz,
-        "authentication": "未解析",
-        "encryption": "未解析",
-        "privacy_enabled": privacy_enabled,
+        **security,
         "beacon_period": int(entry.usBeaconPeriod),
         "bss_type": int(entry.dot11BssType),
         "phy_type": int(entry.dot11BssPhyType),
@@ -140,8 +141,12 @@ def parse_bss_entry(entry: WLAN_BSS_ENTRY) -> dict:
 def parse_bss_entries(entries: Iterable[WLAN_BSS_ENTRY]) -> list[dict]:
     """Deduplicate BSS entries by BSSID and keep the strongest observed RSSI."""
     unique: dict[str, dict] = {}
-    for entry in entries:
-        row = parse_bss_entry(entry)
+    for item in entries:
+        if isinstance(item, tuple):
+            entry, information_elements = item
+        else:
+            entry, information_elements = item, b""
+        row = parse_bss_entry(entry, information_elements)
         bssid = row["bssid"]
         old = unique.get(bssid)
         if old is None or row["signal_dbm"] > old["signal_dbm"]:
@@ -253,14 +258,33 @@ def scan_managed_interface(interface_guid: str, timeout_seconds: float = 8.0) ->
         count = int(header.dwNumberOfItems)
         total_size = int(header.dwTotalSize)
         entry_size = ctypes.sizeof(WLAN_BSS_ENTRY)
-        minimum_size = ctypes.sizeof(WLAN_BSS_LIST_HEADER) + count * entry_size
+        alignment = ctypes.alignment(WLAN_BSS_ENTRY)
+        entries_offset = (ctypes.sizeof(WLAN_BSS_LIST_HEADER) + alignment - 1) & ~(alignment - 1)
+        entry_stride = (entry_size + alignment - 1) & ~(alignment - 1)
+        minimum_size = entries_offset + count * entry_stride
         if count > 4096 or total_size < minimum_size:
             raise RuntimeError(
                 f"Windows 返回的 WLAN_BSS_LIST 长度异常：count={count}, total={total_size}, minimum={minimum_size}"
             )
-        entries_address = bss_pointer.value + ctypes.sizeof(WLAN_BSS_LIST_HEADER)
-        entries = ctypes.cast(entries_address, POINTER(WLAN_BSS_ENTRY))
-        return parse_bss_entries(entries[index] for index in range(count))
+        base_address = bss_pointer.value
+        entries = []
+        for index in range(count):
+            entry_offset = entries_offset + index * entry_stride
+            entry_address = base_address + entry_offset
+            entry = ctypes.cast(entry_address, POINTER(WLAN_BSS_ENTRY)).contents
+            ie_offset = int(entry.ulIeOffset)
+            ie_size = int(entry.ulIeSize)
+            if ie_size > 2324:
+                raise RuntimeError(f"WLAN BSS IE 长度异常：{ie_size} bytes。")
+            information_elements = b""
+            if ie_size:
+                if ie_offset < entry_size or entry_offset + ie_offset + ie_size > total_size:
+                    raise RuntimeError(
+                        f"WLAN BSS IE 偏移越界：entry={index}, offset={ie_offset}, size={ie_size}, total={total_size}。"
+                    )
+                information_elements = ctypes.string_at(entry_address + ie_offset, ie_size)
+            entries.append((entry, information_elements))
+        return parse_bss_entries(entries)
     finally:
         if bss_pointer:
             api.WlanFreeMemory(bss_pointer)
