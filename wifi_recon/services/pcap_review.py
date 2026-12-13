@@ -68,6 +68,18 @@ def _is_admin() -> bool:
 def _normal_guid(value: str | None) -> str:
     return str(value or "").strip().strip("{}").casefold()
 
+def _read_channel_number(text: str) -> int | None:
+    value = str(text or "")
+    labelled = re.search(r"(?i)\bchannel\s*[:=]?\s*(\d{1,2})\b", value)
+    if labelled:
+        return int(labelled.group(1))
+    for line in value.splitlines():
+        exact = re.fullmatch(r"\s*(\d{1,2})\s*", line)
+        if exact:
+            return int(exact.group(1))
+    return None
+
+
 def _npcap_dot11_support() -> bool | None:
     """Read Npcap's documented Dot11Support install flag (None if unavailable)."""
     try:
