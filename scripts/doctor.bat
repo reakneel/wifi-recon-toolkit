@@ -10,13 +10,16 @@ netsh wlan show wirelesscapabilities
 echo.
 
 echo === NDIS adapters (including hidden) ===
-powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-NetAdapter -IncludeHidden | Format-List Name,InterfaceDescription,Status,MacAddress,ifIndex,InterfaceGuid,HardwareInterface,Virtual,PnPDeviceID"
+powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-NetAdapter -IncludeHidden | Format-List Name,InterfaceDescription,Status,MacAddress,ifIndex,InterfaceGuid,HardwareInterface,Virtual,NdisPhysicalMedium,PnPDeviceID"
 echo.
 
 echo === CIM physical / disabled adapter inventory ===
-powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-CimInstance Win32_NetworkAdapter | Format-List NetConnectionID,Name,NetConnectionStatus,MACAddress,GUID,PNPDeviceID,PhysicalAdapter,NetEnabled"
+powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-CimInstance Win32_NetworkAdapter | Format-List NetConnectionID,Name,NetConnectionStatus,MACAddress,GUID,PNPDeviceID,PhysicalAdapter,NetEnabled,AdapterTypeID,AdapterType"
 echo.
 
+echo === Signed network drivers ===
+powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-CimInstance Win32_PnPSignedDriver -Filter \"DeviceClass='NET'\" | Format-List DeviceName,DeviceID,DriverProviderName,DriverVersion,DriverDate,InfName"
+echo.
 echo === PnP network devices (including non-present) ===
 powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-PnpDevice -Class Net -PresentOnly:$false | Format-List Status,FriendlyName,InstanceId"
 echo.
