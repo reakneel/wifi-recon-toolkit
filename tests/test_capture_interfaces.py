@@ -26,7 +26,7 @@ class CaptureInterfaceTests(unittest.TestCase):
         self.assertEqual(parsed["networks"][0]["beacon_count"], 2)
         self.assertEqual(parsed["networks"][1]["probe_response_count"], 1)
 
-    @patch("wifi_recon.services.pcap_review.analyze_80211_capture", return_value={"frame_count": 1, "networks": []})
+    @patch("wifi_recon.services.radio_analysis.analyze_80211_capture", return_value={"frame_count": 1, "networks": []})
     @patch("wifi_recon.services.pcap_review._tshark_path", return_value="tshark.exe")
     @patch("wifi_recon.services.pcap_review._wlanhelper_path", return_value="WlanHelper.exe")
     @patch("wifi_recon.services.pcap_review._require_npcap_raw_80211", return_value=[])
