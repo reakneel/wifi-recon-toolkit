@@ -86,20 +86,20 @@ class WindowsWifiParserTests(unittest.TestCase):
 
 class NpcapParserTests(unittest.TestCase):
     def test_tshark_interfaces_include_stable_npf_guid(self):
-        output = r"""1. \\Device\\NPF_{22222222-2222-2222-2222-222222222222} (Qualcomm Atheros AR9271)
+        output = r"""1. \Device\NPF_{22222222-2222-2222-2222-222222222222} (Qualcomm Atheros AR9271)
 2. \\Device\\NPF_Loopback (Adapter for loopback capture)
 """
         rows = parse_capture_interfaces(output)
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0]["interface_guid"], "22222222-2222-2222-2222-222222222222")
-        self.assertEqual(rows[0]["interface_path"], r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222}")
+        self.assertEqual(rows[0]["interface_path"], r"\Device\NPF_{22222222-2222-2222-2222-222222222222}")
         self.assertEqual(rows[1]["interface_guid"], "")
 
     def test_adapter_maps_to_npcap_by_guid(self):
         adapter = {"interface_guid": "{22222222-2222-2222-2222-222222222222}"}
         interfaces = [{
             "id": 3, "name": "3. \\Device\\NPF_{22222222-2222-2222-2222-222222222222} (AR9271)",
-            "interface_path": r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222}",
+            "interface_path": r"\Device\NPF_{22222222-2222-2222-2222-222222222222}",
             "interface_guid": "22222222-2222-2222-2222-222222222222",
         }]
         self.assertEqual(match_capture_interface(adapter, interfaces), interfaces[0])
