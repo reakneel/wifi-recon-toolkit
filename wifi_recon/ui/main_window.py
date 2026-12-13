@@ -369,18 +369,22 @@ class MainWindow(QMainWindow):
                 network.get("probe_response_count", ""),
                 network.get("authentication", ""),
                 network.get("encryption", ""),
-                assessment["level"] if str(network.get("scan_backend", "")).startswith("windows-wlan") else "未评估",
+                assessment["level"] if assessment["level"] != "UNKNOWN" else "信息不足",
                 network.get("scan_backend", ""),
             ]
             for column, value in enumerate(values):
                 self.table.setItem(index, column, QTableWidgetItem(str(value)))
-            if str(network.get("scan_backend", "")).startswith("windows-wlan"):
+            if assessment["level"] != "UNKNOWN":
                 audit_lines.append(
                     f"{network.get('ssid')} | {network.get('bssid')} | "
-                    f"{assessment['level']} · {assessment['label']}\n{assessment['advice']}"
+                    f"{assessment['level']} · {assessment['label']}\\n{assessment['advice']}"
                 )
-        self.audit.setPlainText("\n\n".join(audit_lines) or
-                                 "被动 Monitor 扫描只读取管理帧元数据，不推断认证/加密配置。")
+            else:
+                audit_lines.append(
+                    f"{network.get('ssid')} | {network.get('bssid')} | 安全信息不足\\n"
+                    "本轮未取得可验证的认证/加密信息；未将其推断为开放网络。"
+                )
+        self.audit.setPlainText("\\n\\n".join(audit_lines) or "本轮没有可供审计的 AP 观测。")
         self.statusBar().showMessage(
             f"扫描结束 · {len(rows)} 个本轮 AP · {len(self.scan_rows)} 个会话 AP · "
             f"网卡 {adapter.get('display_name', adapter.get('name', '未知'))}{history_warning}"
@@ -401,6 +405,7 @@ class MainWindow(QMainWindow):
         fields = [
             "ssid", "bssid", "signal", "signal_pct", "signal_dbm", "link_quality_pct", "channel",
             "channel_num", "band", "frequency_mhz", "privacy_enabled", "authentication", "encryption", "radio",
+            "security_protocols", "akm_suites", "cipher_suites", "security_ie_present",
             "beacon_count", "probe_response_count", "scan_backend",
             "interface_name", "interface_guid", "first_seen", "last_seen", "scan_count",
         ]
