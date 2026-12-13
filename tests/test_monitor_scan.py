@@ -136,8 +136,14 @@ class MonitorScanTests(unittest.TestCase):
             self.fail(f"Unexpected command: {args}")
 
         run.side_effect = command
+        progress = []
         with patch("wifi_recon.services.pcap_review._require_npcap_raw_80211", return_value=[]):
-            rows, _log = scan_monitor_adapter(ADAPTER, channels=[1, 6], dwell_seconds=1.0)
+            rows, _log = scan_monitor_adapter(
+                ADAPTER, channels=[1, 6], dwell_seconds=1.0,
+                progress_callback=progress.append,
+            )
+        self.assertTrue(any("信道 1/2" in item for item in progress))
+        self.assertTrue(any("信道 2/2" in item for item in progress))
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["ssid"], "Cafe")
         self.assertEqual(rows[0]["beacon_count"], 1)
