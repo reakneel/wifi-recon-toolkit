@@ -175,6 +175,10 @@ class MainWindow(QMainWindow):
         self.capture_duration.setRange(5, 300)
         self.capture_duration.setValue(30)
         self.capture_duration.setSuffix(" 秒")
+        self.capture_channel_combo = QComboBox()
+        for channel in range(1, 15):
+            self.capture_channel_combo.addItem(f"信道 {channel}", channel)
+        self.capture_channel_combo.setCurrentIndex(5)
         capture_button = QPushButton("保存被动抓包")
         capture_button.clicked.connect(self._start_passive_capture)
         controls.addWidget(open_button)
@@ -183,6 +187,7 @@ class MainWindow(QMainWindow):
         controls.addWidget(QLabel("Npcap 接口"))
         controls.addWidget(self.capture_interface_combo, 2)
         controls.addWidget(self.capture_duration)
+        controls.addWidget(self.capture_channel_combo)
         controls.addWidget(capture_button)
         layout.addLayout(controls)
         self.capture_interfaces_output = QTextEdit()
@@ -670,8 +675,9 @@ class MainWindow(QMainWindow):
         if not path:
             return
         duration = self.capture_duration.value()
+        channel = self.capture_channel_combo.currentData()
         self._async(
-            lambda: capture_passive_80211(interface_path, path, duration),
+            lambda: capture_passive_80211(interface_path, path, duration, channel),
             self._show_passive_capture,
         )
 
