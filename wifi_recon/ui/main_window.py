@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from wifi_recon.core.audit import classify_security
+from wifi_recon.services.capture_validation import evaluate_capture_metadata, inspect_capture_stack
 from wifi_recon.services.diagnostics import collect_diagnostics
 from wifi_recon.services.hardware import enumerate_windows_adapters
 from wifi_recon.services.pcap_review import (
@@ -150,6 +151,8 @@ class MainWindow(QMainWindow):
         open_button.clicked.connect(self._open_capture)
         enum_button = QPushButton("枚举 Npcap 接口")
         enum_button.clicked.connect(lambda: self._async(list_capture_interfaces, self._show_capture_interfaces))
+        preflight_button = QPushButton("检查 Npcap / Monitor Mode")
+        preflight_button.clicked.connect(lambda: self._async(inspect_capture_stack, self._show_capture_validation))
         self.capture_interface_combo = QComboBox()
         self.capture_interface_combo.setMinimumWidth(500)
         self.capture_duration = QSpinBox()
@@ -160,6 +163,7 @@ class MainWindow(QMainWindow):
         capture_button.clicked.connect(self._start_passive_capture)
         controls.addWidget(open_button)
         controls.addWidget(enum_button)
+        controls.addWidget(preflight_button)
         controls.addWidget(QLabel("Npcap 接口"))
         controls.addWidget(self.capture_interface_combo, 2)
         controls.addWidget(self.capture_duration)
@@ -363,6 +367,32 @@ class MainWindow(QMainWindow):
         self.diag.setPlainText("\n".join(lines))
         self.statusBar().showMessage("硬件诊断完成")
 
+    def _show_capture_validation(self, report: dict):
+        status = report.get("status", "not-ready")
+        labels = {
+            "ready": "Monitor Mode 前置条件通过（仍需实际接收帧验证）",
+            "runtime-ready": "Npcap runtime 可用，但当前进程不是管理员",
+            "not-ready": "Npcap / Monitor Mode 前置检查未通过",
+        }
+        lines = [
+            labels.get(status, status),
+            f"管理员权限：{report.get('is_admin')}",
+            f"Dot11Support：{report.get('dot11_support')}",
+            f"Npcap 服务运行：{report.get('npcap_service_running')}",
+            f"TShark：{report.get('tshark')}",
+            report.get("tshark_version", ""),
+            "", "=== Npcap 接口（按 GUID 映射） ===",
+        ]
+        for item in report.get("interfaces", []):
+            lines.append(
+                f"{item.get('id')}. {item.get('name')} · GUID={item.get('interface_guid') or '未知'}"
+            )
+        lines.extend(["", "=== 未通过项 / 提示 ===", *report.get("notes", [])])
+        self.capture_interfaces_output.setPlainText("\\n".join(lines))
+        if report.get("interfaces"):
+            self._show_capture_interfaces(report["interfaces"])
+        self.statusBar().showMessage(labels.get(status, status))
+
     def _show_capture_interfaces(self, interfaces: list[dict]):
         self.capture_interfaces = interfaces
         self.capture_interface_combo.clear()
@@ -407,8 +437,10 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"被动抓包完成 · {result['frame_count']} 个管理帧")
 
     def _show_capture_analysis(self, result):
+        verdict = evaluate_capture_metadata(result)
         lines = [
             result.get("message", ""),
+            f"捕获证据判定：{verdict['status']} · {verdict['detail']}",
             f"Beacon / Probe Response 管理帧：{result.get('frame_count', 0)}",
             f"唯一 AP / BSSID：{result.get('ap_count', len(result.get('networks', [])))}",
             "", "=== 信道分布（观察到的 AP / 管理帧，不代表空口占用率） ===",
