@@ -1,24 +1,41 @@
 @echo off
 chcp 65001 >nul
-echo === WLAN interfaces ===
+setlocal
+
+echo === Windows WLAN managed interfaces ===
 netsh wlan show interfaces
 echo.
-echo === WLAN capabilities ===
+echo === WLAN driver capabilities ===
 netsh wlan show wirelesscapabilities
 echo.
-echo === Network adapters ===
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-NetAdapter | Select-Object Name,InterfaceDescription,Status,MacAddress | Format-List"
+
+echo === NDIS adapters (including hidden) ===
+powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-NetAdapter -IncludeHidden | Format-List Name,InterfaceDescription,Status,MacAddress,ifIndex,InterfaceGuid,HardwareInterface,Virtual,PnPDeviceID"
 echo.
-echo === PnP network devices (including disconnected) ===
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-PnpDevice -Class Net -PresentOnly:$false | Select-Object Status,Class,FriendlyName,InstanceId | Format-List"
+
+echo === CIM physical / disabled adapter inventory ===
+powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-CimInstance Win32_NetworkAdapter | Format-List NetConnectionID,Name,NetConnectionStatus,MACAddress,GUID,PNPDeviceID,PhysicalAdapter,NetEnabled"
 echo.
+
+echo === PnP network devices (including non-present) ===
+powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-PnpDevice -Class Net -PresentOnly:$false | Format-List Status,FriendlyName,InstanceId"
+echo.
+
 echo === Npcap / TShark ===
 where tshark 2>nul
-echo.
-echo === TShark capture interfaces ===
-tshark -D 2>nul
 if exist "%SystemRoot%\System32\Npcap\wpcap.dll" (echo Npcap wpcap.dll: found) else (echo Npcap wpcap.dll: not found)
 if exist "%SystemRoot%\System32\drivers\npcap.sys" (echo Npcap driver: found) else (echo Npcap driver: not found)
+if exist "%SystemRoot%\System32\Npcap\WlanHelper.exe" (echo WlanHelper: found) else (echo WlanHelper: not found)
+echo.
+
+echo === TShark capture interfaces (NPF GUIDs) ===
+tshark -D 2>nul
+echo.
+
+echo === Current user ===
+whoami
+net session >nul 2>nul
+if errorlevel 1 (echo Administrator: no) else (echo Administrator: yes)
 echo.
 echo === Complete ===
 pause
