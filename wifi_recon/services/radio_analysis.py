@@ -11,13 +11,15 @@ from wifi_recon.services.pcap_review import (
 
 def summarize_radio_observations(parsed: dict) -> dict:
     networks = list(parsed.get("networks", []))
-    channels: dict[int, dict] = {}
+    channels: dict[tuple[str, int], dict] = {}
     signal_samples: list[int] = []
     for network in networks:
         channel = network.get("channel_num")
         if channel is not None:
-            item = channels.setdefault(int(channel), {
-                "channel": int(channel), "ap_count": 0,
+            band = str(network.get("band") or "未知")
+            key = (band, int(channel))
+            item = channels.setdefault(key, {
+                "band": band, "channel": int(channel), "ap_count": 0,
                 "beacon_count": 0, "probe_response_count": 0,
             })
             item["ap_count"] += 1
@@ -28,7 +30,7 @@ def summarize_radio_observations(parsed: dict) -> dict:
             if value is not None
         )
 
-    channel_distribution = [channels[key] for key in sorted(channels)]
+    channel_distribution = [channels[key] for key in sorted(channels, key=lambda item: (item[0], item[1]))]
     signal_summary = {
         "sample_count": len(signal_samples),
         "average_dbm": round(sum(signal_samples) / len(signal_samples), 1) if signal_samples else None,
