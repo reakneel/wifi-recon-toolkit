@@ -160,7 +160,10 @@ class HistoryStore:
                 if signal_dbm is None:
                     match = re.search(r"-?\d+", str(row.get("signal") or ""))
                     signal_dbm = int(match.group()) if match else None
-                link_quality = _integer(row.get("link_quality_pct") or row.get("signal_pct"))
+                link_quality_value = row.get("link_quality_pct")
+                if link_quality_value is None:
+                    link_quality_value = row.get("signal_pct")
+                link_quality = _integer(link_quality_value)
                 channel = _integer(row.get("channel_num"))
                 band = str(row.get("band") or "未知")
                 authentication = str(row.get("authentication") or "Unknown")
