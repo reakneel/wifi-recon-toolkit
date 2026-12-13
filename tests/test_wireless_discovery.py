@@ -87,21 +87,18 @@ class WindowsWifiParserTests(unittest.TestCase):
         interfaces = [{"name": "WLAN", "guid": "11111111-1111-1111-1111-111111111111"}]
         self.assertIsNone(find_managed_interface(adapter, interfaces))
 
-    @patch("wifi_recon.services.windows_wifi._monitor_mode_supported", return_value=True)
     @patch("wifi_recon.services.windows_wifi._monitor_mode_active", return_value=False)
     @patch("wifi_recon.services.windows_wifi.find_managed_interface")
     @patch("wifi_recon.services.windows_wifi._scan_managed", side_effect=RuntimeError("WlanScan failed"))
     @patch("wifi_recon.services.windows_wifi.scan_monitor_adapter")
-    def test_auto_backend_falls_back_to_monitor_after_managed_scan_failure(
-        self, monitor_scan, _managed_scan, find, _active, _supported
+    def test_auto_backend_reports_managed_failure_without_switching_mode(
+        self, monitor_scan, _managed_scan, find, _active
     ):
-        adapter = {"name": "WLAN 2", "is_wireless": True, "is_physical": True}
-        find.return_value = {"name": "WLAN 2", "guid": "guid"}
-        monitor_scan.return_value = ([{"ssid": "Cafe", "bssid": "aa:bb:cc:dd:ee:01"}], "monitor result")
-        rows, raw = scan_wifi(adapter, backend="auto")
-        self.assertEqual(rows[0]["ssid"], "Cafe")
-        self.assertIn("WlanScan failed", raw)
-        monitor_scan.assert_called_once()
+        adapter = {"name": "Wi-Fi", "is_wireless": True, "is_physical": True}
+        find.return_value = {"name": "Wi-Fi", "guid": "guid"}
+        with self.assertRaisesRegex(RuntimeError, "WlanScan failed"):
+            scan_wifi(adapter, backend="auto")
+        monitor_scan.assert_not_called()
 
     @patch("wifi_recon.services.windows_wifi._wlanhelper_path", side_effect=RuntimeError("WlanHelper missing"))
     def test_missing_wlanhelper_does_not_block_managed_wlan_detection(self, _helper):
