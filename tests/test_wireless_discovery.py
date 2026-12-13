@@ -163,6 +163,16 @@ class WindowsWifiParserTests(unittest.TestCase):
 
 
 class NpcapParserTests(unittest.TestCase):
+    def test_80211_parser_does_not_count_management_frames_without_valid_bssid(self):
+        text = (
+            "0x0008\\tCafe\\taa:bb:cc:dd:ee:01\\t6\\t-48\\t2437\\n"
+            "0x0008\\tMalformed\\t\\t6\\t-40\\t2437"
+        )
+        parsed = parse_80211_rows(text)
+        self.assertEqual(parsed["frame_count"], 1)
+        self.assertEqual(len(parsed["networks"]), 1)
+        self.assertEqual(parsed["networks"][0]["bssid"], "aa:bb:cc:dd:ee:01")
+
     def test_tshark_interfaces_include_stable_npf_guid(self):
         output = r"""1. \Device\NPF_{22222222-2222-2222-2222-222222222222} (Qualcomm Atheros AR9271)
 2. \\Device\\NPF_Loopback (Adapter for loopback capture)
