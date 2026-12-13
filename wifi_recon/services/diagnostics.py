@@ -8,7 +8,7 @@ import shutil
 
 from wifi_recon.core.commands import run_command
 from wifi_recon.services.hardware import enumerate_windows_adapters
-from wifi_recon.services.pcap_review import _tshark_path, list_capture_interfaces
+from wifi_recon.services.pcap_review import _npcap_dot11_support, _tshark_path, list_capture_interfaces
 from wifi_recon.services.windows_wifi import parse_managed_interfaces
 
 
@@ -40,6 +40,14 @@ def collect_diagnostics() -> dict:
         capture_interfaces = []
         capture_raw = str(exc)
         notes.append(f"Npcap/TShark 接口枚举失败：{exc}")
+
+    npcap_dot11_support = _npcap_dot11_support()
+    npcap_service = run_command(["sc.exe", "query", "npcap"], timeout=10)
+    try:
+        tshark_version_result = run_command([_tshark_path(), "-v"], timeout=15)
+        tshark_version = tshark_version_result.stdout or tshark_version_result.stderr
+    except RuntimeError:
+        tshark_version = ""
 
     root = os.environ.get("SystemRoot", r"C:\Windows")
     npcap_paths = [
@@ -73,6 +81,9 @@ def collect_diagnostics() -> dict:
         "capture_interfaces": capture_interfaces,
         "capture_interfaces_raw": capture_raw,
         "tshark": tshark_path,
+        "tshark_version": tshark_version,
+        "npcap_service": npcap_service.stdout or npcap_service.stderr,
+        "npcap_dot11_support": npcap_dot11_support,
         "npcap_files": existing,
         "notes": notes,
     }
