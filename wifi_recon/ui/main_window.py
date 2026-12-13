@@ -474,7 +474,7 @@ class MainWindow(QMainWindow):
         lines.extend(["", "=== 未通过项 / 提示 ===", *report.get("notes", [])])
         if report.get("interfaces"):
             self._show_capture_interfaces(report["interfaces"])
-        self.capture_interfaces_output.setPlainText("\\n".join(lines))
+        self.capture_interfaces_output.setPlainText("\n".join(lines))
         self.statusBar().showMessage(labels.get(status, status))
 
     def _show_capture_interfaces(self, interfaces: list[dict]):
