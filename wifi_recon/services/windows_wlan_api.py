@@ -10,6 +10,7 @@ import ctypes
 import os
 import threading
 import uuid
+from datetime import datetime, timedelta, timezone
 from ctypes import POINTER, Structure, byref, c_int32, c_uint8, c_uint16, c_uint32, c_uint64, c_void_p
 from typing import Iterable
 
@@ -110,6 +111,49 @@ def channel_from_frequency_khz(frequency_khz: int) -> tuple[int | None, str, int
     return None, "未知", mhz
 
 
+def _filetime_to_iso(value: int) -> str | None:
+    """Convert Windows FILETIME (100 ns since 1601-01-01) to UTC ISO-8601."""
+    if not value:
+        return None
+    unix_seconds = int(value) / 10_000_000 - 11_644_473_600
+    try:
+        return datetime.fromtimestamp(unix_seconds, timezone.utc).isoformat(timespec="milliseconds")
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def filter_bss_entries_for_scan(
+    rows: list[dict], scan_started_at: datetime, scan_finished_at: datetime,
+    start_grace_seconds: float = 1.0, end_grace_seconds: float = 2.0,
+) -> tuple[list[dict], int]:
+    """Exclude cached BSS entries last observed outside this scan window."""
+    fresh = []
+    stale_count = 0
+    lower = scan_started_at - timedelta(seconds=start_grace_seconds)
+    upper = scan_finished_at + timedelta(seconds=end_grace_seconds)
+    for source in rows:
+        row = dict(source)
+        observed_at = row.get("observed_at")
+        if not observed_at:
+            row["scan_freshness"] = "timestamp-unavailable"
+            fresh.append(row)
+            continue
+        try:
+            observed = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
+            if observed.tzinfo is None:
+                observed = observed.replace(tzinfo=timezone.utc)
+        except ValueError:
+            row["scan_freshness"] = "timestamp-unavailable"
+            fresh.append(row)
+            continue
+        if lower <= observed <= upper:
+            row["scan_freshness"] = "current-scan"
+            fresh.append(row)
+        else:
+            stale_count += 1
+    return fresh, stale_count
+
+
 def parse_bss_entry(entry: WLAN_BSS_ENTRY, information_elements: bytes = b"") -> dict:
     """Convert one WLAN_BSS_ENTRY into an AP row without inventing security data."""
     length = min(int(entry.dot11Ssid.uSSIDLength), DOT11_SSID_MAX_LENGTH)
@@ -134,6 +178,7 @@ def parse_bss_entry(entry: WLAN_BSS_ENTRY, information_elements: bytes = b"") ->
         "beacon_period": int(entry.usBeaconPeriod),
         "bss_type": int(entry.dot11BssType),
         "phy_type": int(entry.dot11BssPhyType),
+        "observed_at": _filetime_to_iso(int(entry.ullHostTimestamp)),
         "scan_backend": "windows-wlan-native",
     }
 
@@ -184,11 +229,16 @@ def _win_error(code: int) -> str:
         return f"Windows WLAN API error {code}"
 
 
-def scan_managed_interface(interface_guid: str, timeout_seconds: float = 8.0) -> list[dict]:
+def scan_managed_interface(
+    interface_guid: str, timeout_seconds: float = 8.0, progress_callback=None,
+) -> list[dict]:
     """Trigger a real WLAN scan, wait for its completion notification, then read BSS entries."""
     if not 1.0 <= float(timeout_seconds) <= 30.0:
         raise ValueError("Native WLAN 扫描超时必须在 1–30 秒之间。")
     target_guid = _guid(interface_guid)
+    scan_started_at = datetime.now(timezone.utc)
+    if progress_callback:
+        progress_callback("已匹配 Windows WLAN 接口；正在请求驱动执行真实扫描……")
     api = _load_wlanapi()
     handle = HANDLE()
     negotiated_version = DWORD()
@@ -236,6 +286,8 @@ def scan_managed_interface(interface_guid: str, timeout_seconds: float = 8.0) ->
         if status != 0:
             raise RuntimeError(f"WlanScan 无法启动：{_win_error(status)}")
 
+        if progress_callback:
+            progress_callback("WlanScan 已启动；正在等待该接口的扫描完成通知……")
         if not scan_finished.wait(float(timeout_seconds)):
             raise TimeoutError(
                 f"网卡 {interface_guid} 在 {timeout_seconds:g} 秒内没有报告 WLAN 扫描完成；"
@@ -284,7 +336,14 @@ def scan_managed_interface(interface_guid: str, timeout_seconds: float = 8.0) ->
                     )
                 information_elements = ctypes.string_at(entry_address + ie_offset, ie_size)
             entries.append((entry, information_elements))
-        return parse_bss_entries(entries)
+        scan_finished_at = datetime.now(timezone.utc)
+        rows = parse_bss_entries(entries)
+        fresh_rows, stale_count = filter_bss_entries_for_scan(rows, scan_started_at, scan_finished_at)
+        if progress_callback:
+            progress_callback(
+                f"Windows BSS 列表 {len(rows)} 条：本轮时间窗内 {len(fresh_rows)} 条，过滤旧缓存 {stale_count} 条。"
+            )
+        return fresh_rows
     finally:
         if bss_pointer:
             api.WlanFreeMemory(bss_pointer)
