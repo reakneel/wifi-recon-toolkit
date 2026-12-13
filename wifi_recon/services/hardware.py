@@ -191,8 +191,20 @@ def parse_windows_adapter_inventory(payload: str | dict) -> list[dict]:
         row["is_virtual"] = bool(row.get("virtual")) or not row["is_physical"]
         row["display_name"] = row.get("name") or row.get("description") or row.get("pnp_friendly_name") or "Unknown network device"
         row["sources"] = sorted(set(row.get("sources", [])))
+    def status_priority(item: dict) -> int:
+        status = str(item.get("status") or item.get("pnp_status") or "").casefold()
+        if status in {"up", "connected", "已连接"}:
+            return 0
+        if status in {"disconnected", "media disconnected", "已断开连接", "已断开"}:
+            return 1
+        if "disabled" in status or "禁用" in status:
+            return 2
+        if "not present" in status or "not present" in status:
+            return 3
+        return 4
+
     return sorted(records, key=lambda item: (
-        not item["is_wireless"], not item["is_physical"],
+        not item["is_wireless"], not item["is_physical"], status_priority(item),
         str(item.get("display_name", "")).casefold(),
     ))
 
