@@ -8,7 +8,7 @@ import shutil
 
 from wifi_recon.core.commands import run_command
 from wifi_recon.services.hardware import enumerate_windows_adapters
-from wifi_recon.services.pcap_review import list_capture_interfaces
+from wifi_recon.services.pcap_review import _tshark_path, list_capture_interfaces
 from wifi_recon.services.windows_wifi import parse_managed_interfaces
 
 
@@ -49,8 +49,11 @@ def collect_diagnostics() -> dict:
         os.path.join(root, "System32", "Npcap", "WlanHelper.exe"),
     ]
     existing = [path for path in npcap_paths if os.path.exists(path)]
-    if not shutil.which("tshark"):
-        notes.append("PATH 中没有 tshark.exe；Npcap 接口枚举和被动扫描不可用。")
+    try:
+        tshark_path = _tshark_path()
+    except RuntimeError:
+        tshark_path = None
+        notes.append("未找到 tshark.exe；Npcap 接口枚举和被动扫描不可用。")
     if not existing:
         notes.append("常见 Npcap 文件路径均未检测到；请确认 Npcap 安装状态。")
     if not adapters:
@@ -69,7 +72,7 @@ def collect_diagnostics() -> dict:
         "wireless_capabilities": capabilities.stdout or capabilities.stderr,
         "capture_interfaces": capture_interfaces,
         "capture_interfaces_raw": capture_raw,
-        "tshark": shutil.which("tshark"),
+        "tshark": tshark_path,
         "npcap_files": existing,
         "notes": notes,
     }
