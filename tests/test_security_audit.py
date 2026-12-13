@@ -59,6 +59,16 @@ class SecurityAuditTests(unittest.TestCase):
         )
         self.assertEqual(transition["authentication"], "WPA2/WPA3 Transition")
 
+    def test_tshark_long_suite_names_do_not_match_shorter_prefixes(self):
+        result = parse_tshark_security_fields(
+            privacy_value="1",
+            rsn_akm_value="FT-SAE",
+            rsn_pairwise_value="CCMP-256",
+            rsn_group_value="CCMP-256",
+        )
+        self.assertEqual(result["authentication"], "WPA3-Personal")
+        self.assertEqual(result["encryption"], "CCMP-256")
+
     def test_sae_is_identified_as_wpa3(self):
         result = parse_security_information_elements(rsn_ie((8,), 4), privacy_enabled=True)
         self.assertEqual(result["authentication"], "WPA3-Personal")
