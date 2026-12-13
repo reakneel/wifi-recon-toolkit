@@ -109,10 +109,10 @@ class MainWindow(QMainWindow):
         layout.addLayout(controls)
 
         layout.addWidget(QLabel("Windows 实际枚举到的网络设备（包含禁用设备和 PnP 设备）"))
-        self.adapter_table = QTableWidget(0, 7)
+        self.adapter_table = QTableWidget(0, 9)
         self.adapter_table.setHorizontalHeaderLabels([
             "Windows 名称", "设备/驱动描述", "状态", "MAC", "Interface GUID",
-            "类型", "枚举来源",
+            "ifIndex", "PnP Instance ID", "驱动厂商 / 版本", "类型 / 枚举来源",
         ])
         self.adapter_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.adapter_table.horizontalHeader().setStretchLastSection(True)
@@ -219,8 +219,10 @@ class MainWindow(QMainWindow):
                 adapter.get("status") or adapter.get("pnp_status") or "Unknown",
                 adapter.get("mac") or "",
                 adapter.get("interface_guid") or "",
-                kind,
-                ", ".join(adapter.get("sources", [])),
+                adapter.get("if_index") or "",
+                adapter.get("pnp_device_id") or "",
+                " / ".join(filter(None, [adapter.get("driver_provider"), adapter.get("driver_version")])),
+                f"{kind} · {', '.join(adapter.get('sources', []))}",
             ]
             for column, value in enumerate(values):
                 self.adapter_table.setItem(index, column, QTableWidgetItem(str(value)))
