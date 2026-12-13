@@ -62,8 +62,18 @@ class HardwareFirstUiTests(unittest.TestCase):
                 "pnp_device_id": "USB\\\\VID_0CF3&PID_9271",
                 "sources": ["Win32_NetworkAdapter", "Get-NetAdapter", "Get-PnpDevice", "Win32_PnPSignedDriver"],
             }
+            {
+                "name": "Wi-Fi Direct",
+                "description": "Microsoft Wi-Fi Direct Virtual Adapter",
+                "display_name": "Wi-Fi Direct",
+                "status": "Up",
+                "is_wireless": True,
+                "is_physical": False,
+                "is_virtual": True,
+                "sources": ["Get-NetAdapter"],
+            },
         ])
-        self.assertEqual(window.adapter_table.rowCount(), 1)
+        self.assertEqual(window.adapter_table.rowCount(), 2)
         self.assertEqual(window.adapter_combo.count(), 1)
         selected = window.adapter_combo.currentData()
         self.assertEqual(selected["name"], "WLAN 2")
