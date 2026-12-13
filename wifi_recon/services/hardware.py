@@ -62,7 +62,18 @@ if (Get-Command Get-PnpDevice -ErrorAction SilentlyContinue) {
     }
   })
 }
-@{net_adapters=$netAdapters; cim_adapters=$cimAdapters; pnp_devices=$pnpDevices} |
+$driverRecords = @(Get-CimInstance Win32_PnPSignedDriver -Filter "DeviceClass='NET'" | ForEach-Object {
+  [pscustomobject]@{
+    device_id = [string]$_.DeviceID
+    driver_name = [string]$_.DeviceName
+    driver_version = [string]$_.DriverVersion
+    driver_provider = [string]$_.DriverProviderName
+    driver_date = [string]$_.DriverDate
+    driver_inf = [string]$_.InfName
+    source = 'Win32_PnPSignedDriver'
+  }
+})
+@{net_adapters=$netAdapters; cim_adapters=$cimAdapters; pnp_devices=$pnpDevices; pnp_drivers=$driverRecords} |
   ConvertTo-Json -Depth 6 -Compress
 """
 
@@ -169,6 +180,16 @@ def parse_windows_adapter_inventory(payload: str | dict) -> list[dict]:
         target["pnp_friendly_name"] = str(source.get("friendly_name") or "")
         target["pnp_class"] = str(source.get("pnp_class") or "Net")
         target.setdefault("sources", []).append("Get-PnpDevice")
+
+    for source in _as_list(data.get("pnp_drivers")):
+        pnp_id = _norm(source.get("device_id"))
+        target = by_pnp.get(pnp_id) if pnp_id else None
+        if target is not None:
+            for key in ("driver_name", "driver_version", "driver_provider", "driver_date", "driver_inf"):
+                value = source.get(key)
+                if value not in (None, ""):
+                    target[key] = value
+            target.setdefault("sources", []).append("Win32_PnPSignedDriver")
 
     status_map = {
         0: "Disconnected", 1: "Connecting", 2: "Connected", 3: "Disconnecting",
