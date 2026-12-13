@@ -1,0 +1,42 @@
+import os
+import unittest
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication
+from wifi_recon.ui.main_window import MainWindow
+
+
+class HardwareFirstUiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_ui_lists_live_adapter_data_without_static_model_claims(self):
+        with patch.object(MainWindow, "_refresh_adapters", lambda _self: None):
+            window = MainWindow()
+        window._show_adapters([
+            {
+                "name": "WLAN 2",
+                "description": "Qualcomm Atheros AR9271 Wireless Network Adapter",
+                "display_name": "WLAN 2",
+                "status": "Disconnected",
+                "mac": "AA:BB:CC:DD:EE:FF",
+                "interface_guid": "22222222-2222-2222-2222-222222222222",
+                "is_wireless": True,
+                "is_physical": True,
+                "sources": ["Win32_NetworkAdapter", "Get-NetAdapter", "Get-PnpDevice"],
+            }
+        ])
+        self.assertEqual(window.adapter_table.rowCount(), 1)
+        self.assertEqual(window.adapter_combo.count(), 1)
+        selected = window.adapter_combo.currentData()
+        self.assertEqual(selected["name"], "WLAN 2")
+        self.assertIn("AR9271", window.adapter_table.item(0, 1).text())
+        self.assertNotIn("硬件基线：", window.hardware_summary.text())
+        window.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
