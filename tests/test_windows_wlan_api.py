@@ -38,11 +38,23 @@ class FakeFunction:
         return self.fn(*args)
 
 
+def make_rsn_ie():
+    oui = b"\\x00\\x0f\\xac"
+    body = (
+        b"\\x01\\x00" + oui + b"\\x04"
+        + b"\\x01\\x00" + oui + b"\\x04"
+        + b"\\x01\\x00" + oui + b"\\x02"
+        + b"\\x00\\x00"
+    )
+    return bytes([48, len(body)]) + body
+
+
 class FakeWlanApi:
-    def __init__(self, emit_notification=True, notification_code=7):
+    def __init__(self, emit_notification=True, notification_code=7, information_elements=b""):
         self.callback = None
         self.emit_notification = emit_notification
         self.notification_code = notification_code
+        self.information_elements = information_elements
         self.buffer = None
         self.bss_query_called = False
         self.WlanOpenHandle = FakeFunction(self.open_handle)
@@ -79,7 +91,11 @@ class FakeWlanApi:
         self.bss_query_called = True
         entry = make_entry()
         header_size = ctypes.sizeof(WLAN_BSS_LIST_HEADER)
-        total_size = header_size + ctypes.sizeof(WLAN_BSS_ENTRY)
+        entry_size = ctypes.sizeof(WLAN_BSS_ENTRY)
+        if self.information_elements:
+            entry.ulIeOffset = entry_size
+            entry.ulIeSize = len(self.information_elements)
+        total_size = header_size + entry_size + len(self.information_elements)
         self.buffer = ctypes.create_string_buffer(total_size)
         header = WLAN_BSS_LIST_HEADER.from_buffer(self.buffer)
         header.dwTotalSize = total_size
@@ -87,8 +103,14 @@ class FakeWlanApi:
         ctypes.memmove(
             ctypes.addressof(self.buffer) + header_size,
             ctypes.byref(entry),
-            ctypes.sizeof(WLAN_BSS_ENTRY),
+            entry_size,
         )
+        if self.information_elements:
+            ctypes.memmove(
+                ctypes.addressof(self.buffer) + header_size + entry_size,
+                self.information_elements,
+                len(self.information_elements),
+            )
         ctypes.cast(output, ctypes.POINTER(ctypes.c_void_p)).contents.value = ctypes.addressof(self.buffer)
         return 0
 
@@ -104,8 +126,8 @@ class NativeWlanBssTests(unittest.TestCase):
         self.assertEqual(row["frequency_mhz"], 2437)
         self.assertEqual(row["band"], "2.4 GHz")
         self.assertTrue(row["privacy_enabled"])
-        self.assertEqual(row["authentication"], "未解析")
-        self.assertEqual(row["encryption"], "未解析")
+        self.assertEqual(row["authentication"], "Legacy Privacy")
+        self.assertEqual(row["encryption"], "Unknown")
 
     def test_bss_list_deduplicates_same_bssid_by_strongest_rssi(self):
         rows = parse_bss_entries([
@@ -123,11 +145,13 @@ class NativeWlanBssTests(unittest.TestCase):
 
     @patch("wifi_recon.services.windows_wlan_api._load_wlanapi")
     def test_native_scan_waits_for_completion_then_reads_bss_list(self, load_api):
-        api = FakeWlanApi()
+        api = FakeWlanApi(information_elements=make_rsn_ie())
         load_api.return_value = api
         rows = scan_managed_interface("11111111-1111-1111-1111-111111111111", timeout_seconds=1)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["ssid"], "Cafe")
+        self.assertEqual(rows[0]["authentication"], "WPA2-Personal")
+        self.assertEqual(rows[0]["encryption"], "CCMP")
         self.assertTrue(api.bss_query_called)
 
     @patch("wifi_recon.services.windows_wlan_api._load_wlanapi")
