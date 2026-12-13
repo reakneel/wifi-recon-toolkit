@@ -310,16 +310,27 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 15), dwell_seconds: fl
         scanned_channels += 1
         log.append(f"信道 {channel}: {parsed['frame_count']} 个 Beacon/Probe Response")
         for row in parsed["networks"]:
-            key = (row["bssid"], row["ssid"])
+            key = row["bssid"]
             current = combined.get(key)
             if current is None:
                 combined[key] = row
             else:
+                if current["ssid"] == "<隐藏 SSID>" and row["ssid"] != "<隐藏 SSID>":
+                    current["ssid"] = row["ssid"]
                 current["beacon_count"] += row["beacon_count"]
                 current["probe_response_count"] += row["probe_response_count"]
                 current["signal_samples_dbm"].extend(row["signal_samples_dbm"])
                 if row["signal_dbm"] is not None:
                     current["signal_dbm"] = row["signal_dbm"]
+                if row.get("security_ie_present") and (
+                    not current.get("security_ie_present")
+                    or "AKM unknown" in str(current.get("authentication", ""))
+                ):
+                    for field in (
+                        "authentication", "encryption", "security_protocols",
+                        "akm_suites", "cipher_suites", "privacy_enabled", "security_ie_present",
+                    ):
+                        current[field] = row.get(field)
                 current["channel"] = row["channel"]
 
     if scanned_channels == 0:
