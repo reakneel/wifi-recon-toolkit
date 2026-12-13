@@ -245,6 +245,14 @@ class NpcapParserTests(unittest.TestCase):
         self.assertEqual(parsed["networks"][0]["beacon_count"], 1)
         self.assertEqual(parsed["networks"][0]["probe_response_count"], 1)
 
+    def test_later_probe_response_upgrades_incomplete_security_metadata_for_same_bssid(self):
+        beacon = ["0x0008", "", "aa:bb:cc:dd:ee:01", "6", "-48", "2437", "1"] + [""] * 6
+        probe = ["0x0005", "Cafe", "aa:bb:cc:dd:ee:01", "6", "-52", "2437", "1", "2", "4", "4"] + [""] * 3
+        parsed = parse_80211_rows("\\t".join(beacon) + "\\n" + "\\t".join(probe))
+        self.assertEqual(len(parsed["networks"]), 1)
+        self.assertEqual(parsed["networks"][0]["authentication"], "WPA2-Personal")
+        self.assertEqual(parsed["networks"][0]["encryption"], "CCMP")
+
     def test_parses_real_beacon_and_probe_response_rows(self):
         text = (
             "0x0008\tCafe\taa:bb:cc:dd:ee:01\t6\t-48\t2437\n"
