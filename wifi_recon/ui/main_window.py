@@ -713,7 +713,7 @@ class MainWindow(QMainWindow):
         for item in channels:
             bar = "█" * max(1, round(item["ap_count"] / maximum * 20))
             lines.append(
-                f"信道 {item['channel']:>3} {bar} {item['ap_count']} AP · "
+                f"{item.get('band', '未知')} 信道 {item['channel']:>3} {bar} {item['ap_count']} AP · "
                 f"Beacon {item['beacon_count']} · Probe Response {item['probe_response_count']}"
             )
         signal = result.get("signal_summary", {})
