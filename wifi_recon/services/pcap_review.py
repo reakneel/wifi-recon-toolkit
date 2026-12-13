@@ -85,7 +85,11 @@ def _require_npcap_raw_80211() -> list[str]:
             "勾选 Support raw 802.11 traffic (and monitor mode) for wireless adapters。"
         )
     if dot11_support is None:
-        notes.append("无法从注册表确认 Npcap Dot11Support；将继续尝试，最终以实际 802.11 帧为准。")
+        raise RuntimeError(
+            "无法从 Windows 注册表确认 Npcap Dot11Support。请以管理员身份检查 "
+            "HKLM\\SYSTEM\\CurrentControlSet\\Services\\npcap\\Parameters\\Dot11Support，"
+            "并重新运行 Npcap 安装程序确认已启用 raw 802.11 / Monitor Mode。"
+        )
     service = run_command(["sc.exe", "query", "npcap"], timeout=10)
     if service.returncode != 0 or "RUNNING" not in service.stdout.upper():
         raise RuntimeError(
