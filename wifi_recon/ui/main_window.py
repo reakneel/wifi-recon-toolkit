@@ -1,33 +1,49 @@
-from PySide6.QtCore import QObject, QThread, Signal
-from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QPushButton, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QFileDialog,
-    QMessageBox, QHeaderView, QStatusBar, QComboBox, QSpinBox)
+from __future__ import annotations
+
 import csv
-from wifi_recon.services.windows_wifi import scan_wifi, get_interfaces
-from wifi_recon.services.diagnostics import collect_diagnostics
-from wifi_recon.services.pcap_review import (review_capture, list_capture_interfaces,
-    capture_passive_80211)
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtWidgets import (
+    QComboBox, QFileDialog, QHeaderView, QHBoxLayout, QLabel, QMainWindow,
+    QMessageBox, QPushButton, QSpinBox, QStatusBar, QTabWidget, QTableWidget,
+    QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
+)
+
 from wifi_recon.core.audit import classify_security
+from wifi_recon.services.diagnostics import collect_diagnostics
+from wifi_recon.services.hardware import enumerate_windows_adapters
+from wifi_recon.services.pcap_review import (
+    capture_passive_80211, list_capture_interfaces, review_capture,
+)
+from wifi_recon.services.windows_wifi import AccessPointInventory, scan_wifi
+
 
 class Worker(QObject):
     finished = Signal(object)
     failed = Signal(str)
+
     def __init__(self, fn):
         super().__init__()
         self.fn = fn
+
     def run(self):
         try:
             self.finished.emit(self.fn())
         except Exception as exc:
             self.failed.emit(str(exc))
 
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self._busy = False
-        self.scan_rows = []
+        self.adapters: list[dict] = []
+        self.scan_rows: list[dict] = []
+        self.ap_inventory = AccessPointInventory()
+        self.capture_interfaces: list[dict] = []
         self.setWindowTitle("WiFi Recon Toolkit · Windows")
-        self.resize(1180, 760)
+        self.resize(1360, 900)
         self.setStyleSheet("""
             QMainWindow, QWidget { background:#0d1117; color:#e6edf3; }
             QTabWidget::pane { border:1px solid #2b3441; }
@@ -35,7 +51,7 @@ class MainWindow(QMainWindow):
             QTabBar::tab:selected { color:#4dd0e1; border-bottom:2px solid #4dd0e1; }
             QPushButton { background:#1c2836; border:1px solid #344354; border-radius:6px; padding:9px 14px; color:#e6edf3; }
             QPushButton:hover { border-color:#4dd0e1; }
-            QTextEdit, QTableWidget { background:#111820; border:1px solid #2b3441; gridline-color:#2b3441; }
+            QTextEdit, QTableWidget, QComboBox { background:#111820; border:1px solid #2b3441; gridline-color:#2b3441; padding:4px; }
             QHeaderView::section { background:#1c2230; color:#aab7c4; padding:7px; border:0; }
             QLabel#muted { color:#8b98a5; }
         """)
@@ -43,98 +59,354 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.tabs)
         self._dashboard()
         self._discovery()
-        self._audit()
         self._packet()
         self._diagnostics()
         self.setStatusBar(QStatusBar())
-        self.statusBar().showMessage("就绪 · Windows WLAN API")
+        self.statusBar().showMessage("启动中 · 正在枚举 Windows 网络设备")
+        self._refresh_adapters()
 
     def _dashboard(self):
-        w, l = QWidget(), QVBoxLayout()
-        w.setLayout(l)
+        widget, layout = QWidget(), QVBoxLayout()
         title = QLabel("WiFi Recon Toolkit")
         title.setStyleSheet("font-size:26px;font-weight:700;color:#4dd0e1")
-        l.addWidget(title)
-        l.addWidget(QLabel("Windows 原生无线环境发现与防御性安全审计工作站"))
-        l.addWidget(QLabel("硬件基线：Atheros AR9271 · 2.4 GHz · 802.11b/g/n"))
-        note = QLabel("硬件角色：AR9271 已启用，专用于 Monitor Mode 被动监听；AX200 当前已禁用。下一步验证 Npcap/TShark 是否能从 AR9271 接收原始 802.11 管理帧。")
-        note.setWordWrap(True)
-        note.setObjectName("muted")
-        l.addWidget(note)
-        l.addStretch()
-        self.tabs.addTab(w, "概览")
+        layout.addWidget(title)
+        layout.addWidget(QLabel("Windows 真实网卡枚举 · WLAN 托管扫描 · Npcap 802.11 被动发现"))
+        self.hardware_summary = QLabel("尚未完成硬件枚举")
+        self.hardware_summary.setWordWrap(True)
+        self.hardware_summary.setObjectName("muted")
+        layout.addWidget(self.hardware_summary)
+        refresh = QPushButton("刷新真实网卡")
+        refresh.clicked.connect(self._refresh_adapters)
+        layout.addWidget(refresh)
+        layout.addWidget(QLabel(
+            "本程序不预设网卡型号。所有设备名称、驱动描述、MAC、GUID 和状态均从当前 Windows 系统读取。"
+        ))
+        layout.addStretch()
+        widget.setLayout(layout)
+        self.tabs.addTab(widget, "概览")
 
     def _discovery(self):
-        w, l = QWidget(), QVBoxLayout()
-        row = QHBoxLayout()
+        widget, layout = QWidget(), QVBoxLayout()
+        controls = QHBoxLayout()
+        self.adapter_combo = QComboBox()
+        self.adapter_combo.setMinimumWidth(430)
+        self.backend_combo = QComboBox()
+        self.backend_combo.addItem("自动选择（优先 WLAN，否则 Monitor）", "auto")
+        self.backend_combo.addItem("Windows WLAN 托管扫描", "managed")
+        self.backend_combo.addItem("Npcap Monitor 被动扫描", "monitor")
+        refresh = QPushButton("刷新网卡")
+        refresh.clicked.connect(self._refresh_adapters)
         scan = QPushButton("扫描附近 Wi-Fi")
-        scan.clicked.connect(lambda: self._async(scan_wifi, self._show_scan))
-        interfaces = QPushButton("刷新接口状态")
-        interfaces.clicked.connect(lambda: self._async(get_interfaces, self.diag.setPlainText))
-        export = QPushButton("导出扫描 CSV")
+        scan.clicked.connect(self._start_wifi_scan)
+        export = QPushButton("导出 AP CSV")
         export.clicked.connect(self._export_scan)
-        row.addWidget(scan); row.addWidget(interfaces); row.addWidget(export); row.addStretch()
-        l.addLayout(row)
-        self.table = QTableWidget(0, 8)
-        self.table.setHorizontalHeaderLabels(["SSID","BSSID","信号","信道","认证","加密","风险","建议"])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        l.addWidget(self.table)
-        w.setLayout(l)
-        self.tabs.addTab(w, "Wi-Fi 发现")
+        controls.addWidget(QLabel("真实无线网卡"))
+        controls.addWidget(self.adapter_combo, 2)
+        controls.addWidget(self.backend_combo)
+        controls.addWidget(refresh)
+        controls.addWidget(scan)
+        controls.addWidget(export)
+        layout.addLayout(controls)
 
-    def _audit(self):
-        w, l = QWidget(), QVBoxLayout()
-        l.addWidget(QLabel("基于扫描可见的认证/加密字段进行初步分类，不代表完成渗透测试。"))
-        self.audit = QTextEdit(); self.audit.setReadOnly(True)
-        l.addWidget(self.audit); w.setLayout(l)
-        self.tabs.addTab(w, "安全审计")
+        layout.addWidget(QLabel("Windows 实际枚举到的网络设备（包含禁用设备和 PnP 设备）"))
+        self.adapter_table = QTableWidget(0, 7)
+        self.adapter_table.setHorizontalHeaderLabels([
+            "Windows 名称", "设备/驱动描述", "状态", "MAC", "Interface GUID",
+            "类型", "枚举来源",
+        ])
+        self.adapter_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.adapter_table.horizontalHeader().setStretchLastSection(True)
+        self.adapter_table.setMaximumHeight(230)
+        layout.addWidget(self.adapter_table)
+
+        layout.addWidget(QLabel("附近 AP（托管扫描或实际接收到的 Beacon / Probe Response）"))
+        self.table = QTableWidget(0, 11)
+        self.table.setHorizontalHeaderLabels([
+            "SSID", "BSSID", "信号", "信道", "频段", "Beacon", "Probe Response",
+            "认证", "加密", "风险", "扫描后端",
+        ])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.table)
+        widget.setLayout(layout)
+        self.tabs.addTab(widget, "Wi-Fi 发现")
+
+        self.audit = QTextEdit()
+        self.audit.setReadOnly(True)
+        self.audit.setMaximumHeight(130)
+        layout.addWidget(QLabel("防御性安全提示"))
+        layout.addWidget(self.audit)
 
     def _packet(self):
-        w, l = QWidget(), QVBoxLayout()
+        widget, layout = QWidget(), QVBoxLayout()
         controls = QHBoxLayout()
-        btn = QPushButton("导入 PCAP / PCAPNG")
-        btn.clicked.connect(self._open_capture)
-        enum_btn = QPushButton("枚举 Npcap 抓包接口")
-        enum_btn.clicked.connect(lambda: self._async(list_capture_interfaces, self._show_capture_interfaces))
+        open_button = QPushButton("导入 PCAP / PCAPNG")
+        open_button.clicked.connect(self._open_capture)
+        enum_button = QPushButton("枚举 Npcap 接口")
+        enum_button.clicked.connect(lambda: self._async(list_capture_interfaces, self._show_capture_interfaces))
         self.capture_interface_combo = QComboBox()
-        self.capture_interface_combo.setMinimumWidth(360)
+        self.capture_interface_combo.setMinimumWidth(500)
         self.capture_duration = QSpinBox()
         self.capture_duration.setRange(5, 300)
         self.capture_duration.setValue(30)
         self.capture_duration.setSuffix(" 秒")
-        self.capture_start_btn = QPushButton("开始被动监听")
-        self.capture_start_btn.clicked.connect(self._start_passive_capture)
-        controls.addWidget(btn); controls.addWidget(enum_btn); controls.addStretch()
-        l.addLayout(controls)
-        capture_row = QHBoxLayout()
-        capture_row.addWidget(QLabel("监听接口")); capture_row.addWidget(self.capture_interface_combo)
-        capture_row.addWidget(QLabel("时长")); capture_row.addWidget(self.capture_duration)
-        capture_row.addWidget(self.capture_start_btn)
-        l.addLayout(capture_row)
-        self.capture_interfaces = QTextEdit(); self.capture_interfaces.setReadOnly(True)
-        self.capture_interfaces.setMaximumHeight(110)
-        self.capture_interfaces.setPlaceholderText("先枚举接口，核对并选择 AR9271 对应的 Npcap 接口。抓包会请求 Monitor Mode，只采集、不注入、不发送数据包。")
-        l.addWidget(self.capture_interfaces)
-        self.pcap = QTextEdit(); self.pcap.setReadOnly(True)
-        self.pcap.setPlaceholderText("被动监听结果和离线 PCAP/PCAPNG 协议统计将在这里显示。")
-        l.addWidget(self.pcap); w.setLayout(l)
-        self.tabs.addTab(w, "数据包分析")
+        capture_button = QPushButton("保存被动抓包")
+        capture_button.clicked.connect(self._start_passive_capture)
+        controls.addWidget(open_button)
+        controls.addWidget(enum_button)
+        controls.addWidget(QLabel("Npcap 接口"))
+        controls.addWidget(self.capture_interface_combo, 2)
+        controls.addWidget(self.capture_duration)
+        controls.addWidget(capture_button)
+        layout.addLayout(controls)
+        self.capture_interfaces_output = QTextEdit()
+        self.capture_interfaces_output.setReadOnly(True)
+        self.capture_interfaces_output.setMaximumHeight(120)
+        layout.addWidget(self.capture_interfaces_output)
+        self.pcap = QTextEdit()
+        self.pcap.setReadOnly(True)
+        self.pcap.setPlaceholderText("被动捕获的 Beacon / Probe Response 结果和离线 PCAP 统计会显示在这里。")
+        layout.addWidget(self.pcap)
+        widget.setLayout(layout)
+        self.tabs.addTab(widget, "数据包分析")
 
     def _diagnostics(self):
-        w, l = QWidget(), QVBoxLayout()
-        btn = QPushButton("运行硬件与驱动诊断")
-        btn.clicked.connect(lambda: self._async(collect_diagnostics, self._show_diagnostics))
-        l.addWidget(btn)
-        self.diag = QTextEdit(); self.diag.setReadOnly(True)
-        l.addWidget(self.diag); w.setLayout(l)
-        self.tabs.addTab(w, "硬件诊断")
+        widget, layout = QWidget(), QVBoxLayout()
+        controls = QHBoxLayout()
+        refresh = QPushButton("枚举真实网卡")
+        refresh.clicked.connect(self._refresh_adapters)
+        run = QPushButton("运行驱动 / Npcap 诊断")
+        run.clicked.connect(lambda: self._async(collect_diagnostics, self._show_diagnostics))
+        controls.addWidget(refresh)
+        controls.addWidget(run)
+        controls.addStretch()
+        layout.addLayout(controls)
+        self.diag = QTextEdit()
+        self.diag.setReadOnly(True)
+        layout.addWidget(self.diag)
+        widget.setLayout(layout)
+        self.tabs.addTab(widget, "硬件诊断")
+
+    def _refresh_adapters(self):
+        self._async(enumerate_windows_adapters, self._show_adapters)
+
+    def _show_adapters(self, adapters: list[dict]):
+        self.adapters = adapters
+        self.adapter_table.setRowCount(len(adapters))
+        self.adapter_combo.clear()
+        wireless = [item for item in adapters if item.get("is_wireless")]
+        for index, adapter in enumerate(adapters):
+            kind = "无线物理网卡" if adapter.get("is_wireless") and adapter.get("is_physical") else (
+                "无线设备（物理属性待确认）" if adapter.get("is_wireless") else (
+                    "物理网卡" if adapter.get("is_physical") else "虚拟/其他设备"
+                )
+            )
+            values = [
+                adapter.get("name") or "(无 Windows 连接名称)",
+                adapter.get("description") or adapter.get("pnp_friendly_name") or "",
+                adapter.get("status") or adapter.get("pnp_status") or "Unknown",
+                adapter.get("mac") or "",
+                adapter.get("interface_guid") or "",
+                kind,
+                ", ".join(adapter.get("sources", [])),
+            ]
+            for column, value in enumerate(values):
+                self.adapter_table.setItem(index, column, QTableWidgetItem(str(value)))
+        for adapter in wireless:
+            label = (
+                f"{adapter.get('name') or '(未分配接口名)'} | "
+                f"{adapter.get('description') or adapter.get('display_name')} | "
+                f"{adapter.get('status') or adapter.get('pnp_status') or 'Unknown'}"
+            )
+            self.adapter_combo.addItem(label, adapter)
+        if not wireless:
+            self.adapter_combo.addItem("未枚举到无线网卡；请检查设备管理器和驱动", None)
+        physical_wireless = sum(1 for item in wireless if item.get("is_physical"))
+        self.hardware_summary.setText(
+            f"枚举到 {len(adapters)} 个网络设备；无线设备 {len(wireless)} 个；"
+            f"确认物理无线网卡 {physical_wireless} 个。设备名称和状态来自 Windows CIM / NetAdapter / PnP。"
+        )
+        self.statusBar().showMessage(
+            f"真实网卡枚举完成 · {len(adapters)} 个网络设备 · {len(wireless)} 个无线设备"
+        )
+
+    def _start_wifi_scan(self):
+        adapter = self.adapter_combo.currentData()
+        if not isinstance(adapter, dict):
+            QMessageBox.warning(self, "没有可扫描网卡", "请先刷新并确认 Windows 已枚举到真实无线网卡。")
+            return
+        backend = self.backend_combo.currentData()
+        if backend == "monitor":
+            answer = QMessageBox.question(
+                self, "确认 Monitor Mode",
+                "将对所选真实网卡启用 Npcap Monitor Mode 并进行 2.4 GHz 被动信道扫描。"
+                "该操作可能断开该网卡的正常 Wi-Fi 连接；不会发送、注入或干扰数据包。是否继续？",
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        elif backend == "auto":
+            answer = QMessageBox.question(
+                self, "确认自动扫描",
+                "程序将根据所选网卡当前真实接口状态选择 Windows WLAN 或 Npcap Monitor 后端。"
+                "如果该网卡只能走 Monitor Mode，可能会断开该网卡的正常连接。是否继续？",
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        self._async(lambda: scan_wifi(adapter, backend=backend), self._show_scan)
+
+    def _show_scan(self, result):
+        rows, raw = result
+        self.scan_rows = self.ap_inventory.merge_scan(rows)
+        self.table.setRowCount(len(self.scan_rows))
+        audit_lines = []
+        for index, network in enumerate(self.scan_rows):
+            assessment = classify_security(
+                network.get("authentication", ""), network.get("encryption", "")
+            )
+            values = [
+                network.get("ssid", ""), network.get("bssid", ""),
+                network.get("signal", network.get("signal_dbm", "")),
+                network.get("channel", network.get("channel_num", "")),
+                network.get("band", ""),
+                network.get("beacon_count", ""),
+                network.get("probe_response_count", ""),
+                network.get("authentication", ""),
+                network.get("encryption", ""),
+                assessment["level"] if network.get("scan_backend") == "windows-wlan" else "未评估",
+                network.get("scan_backend", ""),
+            ]
+            for column, value in enumerate(values):
+                self.table.setItem(index, column, QTableWidgetItem(str(value)))
+            if network.get("scan_backend") == "windows-wlan":
+                audit_lines.append(
+                    f"{network.get('ssid')} | {network.get('bssid')} | "
+                    f"{assessment['level']} · {assessment['label']}\n{assessment['advice']}"
+                )
+        self.audit.setPlainText("\n\n".join(audit_lines) or
+                                 "被动 Monitor 扫描只读取管理帧元数据，不推断认证/加密配置。")
+        adapter = self.adapter_combo.currentData() or {}
+        self.statusBar().showMessage(
+            f"扫描结束 · {len(rows)} 个本轮 AP · {len(self.scan_rows)} 个会话 AP · "
+            f"网卡 {adapter.get('display_name', adapter.get('name', '未知'))}"
+        )
+        self.pcap.setPlainText(raw) if hasattr(self, "pcap") else None
+
+    def _export_scan(self):
+        if not self.scan_rows:
+            QMessageBox.information(self, "没有数据", "请先执行一次真实 Wi-Fi 扫描。")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "导出扫描结果", "wifi-scan.csv", "CSV (*.csv)"
+        )
+        if not path:
+            return
+        fields = [
+            "ssid", "bssid", "signal", "signal_pct", "signal_dbm", "channel",
+            "channel_num", "band", "authentication", "encryption", "radio",
+            "beacon_count", "probe_response_count", "scan_backend",
+            "interface_name", "interface_guid", "first_seen", "last_seen", "scan_count",
+        ]
+        try:
+            with open(path, "w", newline="", encoding="utf-8-sig") as handle:
+                writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+                writer.writeheader()
+                writer.writerows(self.scan_rows)
+            self.statusBar().showMessage(f"已导出 {len(self.scan_rows)} 条 AP 记录")
+        except OSError as exc:
+            self._error(f"导出失败：{exc}")
+
+    def _show_diagnostics(self, report: dict):
+        lines = [
+            f"操作系统：{report.get('os')}",
+            f"管理员权限：{report.get('is_admin')}",
+            f"TShark：{report.get('tshark') or '未找到'}",
+            f"Npcap 驱动文件：{', '.join(report.get('npcap_files', [])) or '未检测到'}",
+            "",
+            "=== Windows 实际网卡 ===",
+        ]
+        for item in report.get("adapters", []):
+            lines.append(
+                f"{item.get('display_name')} | {item.get('description')} | "
+                f"状态={item.get('status')} | MAC={item.get('mac')} | "
+                f"GUID={item.get('interface_guid')} | 无线={item.get('is_wireless')} | "
+                f"物理={item.get('is_physical')}"
+            )
+        lines.extend([
+            "", "=== Windows WLAN 托管接口原始输出 ===",
+            report.get("wlan_interfaces_raw", ""),
+            "", "=== Windows WLAN 能力 ===",
+            report.get("wireless_capabilities", ""),
+            "", "=== TShark 抓包接口 ===",
+            report.get("capture_interfaces_raw", ""),
+            "", "=== 诊断提示 ===",
+            *report.get("notes", []),
+        ])
+        self.diag.setPlainText("\n".join(lines))
+        self.statusBar().showMessage("硬件诊断完成")
+
+    def _show_capture_interfaces(self, interfaces: list[dict]):
+        self.capture_interfaces = interfaces
+        self.capture_interface_combo.clear()
+        self.capture_interface_combo.addItem("请选择真实 Npcap 接口…", None)
+        for item in interfaces:
+            guid = item.get("interface_guid") or "GUID 未识别"
+            label = f"{item['id']}. {item['name']} [{guid}]"
+            self.capture_interface_combo.addItem(label, item.get("interface_path"))
+        selected = self.adapter_combo.currentData() if hasattr(self, "adapter_combo") else None
+        selected_guid = str((selected or {}).get("interface_guid") or "").strip("{}").casefold()
+        if selected_guid:
+            for index, item in enumerate(interfaces, start=1):
+                if item.get("interface_guid") == selected_guid:
+                    self.capture_interface_combo.setCurrentIndex(index)
+                    break
+        self.capture_interfaces_output.setPlainText(
+            "\n".join(
+                f"{item['id']}. {item['name']} · GUID={item.get('interface_guid') or '未知'}"
+                for item in interfaces
+            ) or "Npcap 没有返回接口。"
+        )
+
+    def _start_passive_capture(self):
+        interface_path = self.capture_interface_combo.currentData()
+        if not interface_path:
+            QMessageBox.information(self, "尚未选择接口", "请先枚举并选择正确的 Npcap 接口。")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "保存被动抓包文件", "wireless-passive-capture.pcapng",
+            "PCAPNG (*.pcapng);;PCAP (*.pcap)",
+        )
+        if not path:
+            return
+        duration = self.capture_duration.value()
+        self._async(
+            lambda: capture_passive_80211(interface_path, path, duration),
+            self._show_passive_capture,
+        )
+
+    def _show_passive_capture(self, result):
+        lines = [f"管理帧数量：{result['frame_count']}", result.get("message", "")]
+        for item in result.get("networks", []):
+            lines.append(
+                f"{item['ssid']} | {item['bssid']} | channel={item['channel']} | "
+                f"Beacon={item['beacon_count']} | ProbeResponse={item['probe_response_count']}"
+            )
+        self.pcap.setPlainText("\n".join(lines))
+        self.statusBar().showMessage(f"被动抓包完成 · {result['frame_count']} 个管理帧")
+
+    def _open_capture(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择抓包文件", "",
+            "Capture files (*.pcap *.pcapng);;All files (*.*)",
+        )
+        if path:
+            self._async(lambda: review_capture(path), self.pcap.setPlainText)
 
     def _async(self, fn, success):
         if self._busy:
             self.statusBar().showMessage("已有任务正在执行，请稍候…")
             return
         self._busy = True
-        self.statusBar().showMessage("正在执行…")
+        self.statusBar().showMessage("正在执行真实硬件 / 扫描任务…")
         thread = QThread(self)
         worker = Worker(fn)
         worker.moveToThread(thread)
@@ -151,105 +423,6 @@ class MainWindow(QMainWindow):
     def _task_finished(self):
         self._busy = False
 
-    def _export_scan(self):
-        if not self.scan_rows:
-            QMessageBox.information(self, "没有数据", "请先执行一次 Wi-Fi 扫描。")
-            return
-        path, _ = QFileDialog.getSaveFileName(self, "导出扫描结果", "wifi-scan.csv", "CSV (*.csv)")
-        if not path:
-            return
-        fields = ["ssid", "bssid", "signal", "channel", "authentication", "encryption", "radio"]
-        try:
-            with open(path, "w", newline="", encoding="utf-8-sig") as handle:
-                writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
-                writer.writeheader()
-                writer.writerows(self.scan_rows)
-            self.statusBar().showMessage(f"已导出 {len(self.scan_rows)} 条记录")
-        except OSError as exc:
-            self._error(f"导出失败：{exc}")
-
-    def _show_scan(self, result):
-        rows, _raw = result
-        self.scan_rows = rows
-        self.table.setRowCount(len(rows))
-        audit_lines = []
-        for i, n in enumerate(rows):
-            a = classify_security(n.get("authentication", ""), n.get("encryption", ""))
-            vals = [n.get("ssid",""), n.get("bssid",""), n.get("signal",""),
-                    n.get("channel",""), n.get("authentication",""), n.get("encryption",""),
-                    a["level"], a["advice"]]
-            for j, value in enumerate(vals):
-                self.table.setItem(i, j, QTableWidgetItem(str(value)))
-            audit_lines.append(f'{n.get("ssid","")} | {n.get("bssid","")} | {a["level"]} · {a["label"]}\n  {a["advice"]}')
-        self.audit.setPlainText("\n\n".join(audit_lines) or "没有发现可解析的网络。")
-        self.statusBar().showMessage(f"扫描完成 · {len(rows)} 条记录")
-
-    def _show_diagnostics(self, d):
-        assessment = d.get("hardware_assessment", {})
-        findings = assessment.get("findings", [])
-        summary = [f"- {x['device']} | 状态：{x['status']} | Monitor Mode：{x['monitor_mode']} | {x['role']}" for x in findings]
-        lines = [f'OS: {d["os"]}', f'TShark: {d["tshark"] or "未找到"}',
-                 "Npcap 文件:", *(d["npcap_files"] or ["未检测到常见 Npcap 文件路径"]),
-                 "", "=== 自动硬件判定 ===", *(summary or ["未能识别无线网卡"]),
-                 f"AR9271 Monitor Mode 用户确认：{'是' if assessment.get('ar9271_monitor_mode_confirmed') else '否/未记录'}",
-                 f"AR9271 当前状态：{assessment.get('ar9271_state', 'unknown')}",
-                 f"确认备注：{assessment.get('ar9271_confirmation_note', '')}",
-                 f"下一步：{assessment.get('next_step', '请人工检查诊断输出。')}",
-                 "", "=== 网卡 ===", d["adapters"], "", "=== PnP 网卡设备（含未连接设备）===", d.get("pnp_devices", ""),
-                 "", "=== WLAN 能力 ===", d["wireless_capabilities"], "", "=== WLAN 接口 ===", d["interfaces"]]
-        self.diag.setPlainText("\n".join(lines))
-        self.statusBar().showMessage("硬件诊断完成")
-
-    def _show_capture_interfaces(self, interfaces):
-        self.capture_interface_combo.clear()
-        self.capture_interface_combo.addItem("请选择 AR9271 对应接口…", None)
-        for item in interfaces:
-            self.capture_interface_combo.addItem(f"{item['id']}. {item['name']}", item['id'])
-        lines = [f"{item['id']}. {item['name']}" for item in interfaces]
-        text = "\n".join(lines)
-        ar_matches = [item for item in interfaces if "atheros" in item["name"].lower() or "ar9271" in item["name"].lower()]
-        if ar_matches:
-            text += "\n\n检测到疑似 AR9271 接口。请核对设备名称后再用于授权网络的被动捕获。"
-        else:
-            text += "\n\n当前列表未能通过名称识别 AR9271；请结合设备管理器、接口属性和驱动信息人工确认，切勿凭编号猜测。"
-        self.capture_interfaces.setPlainText(text)
-        self.statusBar().showMessage(f"已枚举 {len(interfaces)} 个抓包接口；请确认所选接口确为 AR9271")
-
-    def _start_passive_capture(self):
-        interface_id = self.capture_interface_combo.currentData()
-        if interface_id is None:
-            QMessageBox.information(self, "尚未选择接口", "请先枚举抓包接口，并选择 AR9271 对应接口。")
-            return
-        path, _ = QFileDialog.getSaveFileName(
-            self, "保存被动抓包文件", "ar9271-passive-capture.pcapng",
-            "PCAPNG (*.pcapng);;PCAP (*.pcap)")
-        if not path:
-            return
-        duration = self.capture_duration.value()
-        self.pcap.setPlainText(
-            f"正在使用接口 {interface_id} 请求 Monitor Mode，被动监听 {duration} 秒。\n"
-            "如果系统弹出权限提示，请允许；不要关闭程序。")
-        self._async(lambda: capture_passive_80211(int(interface_id), path, duration), self._show_passive_capture)
-
-    def _show_passive_capture(self, result):
-        lines = [f"被动管理帧数量：{result['frame_count']}", result.get("message", "")]
-        if result.get("networks"):
-            lines.extend(["", "发现的无线网络（Beacon / Probe Response）："])
-            for item in result["networks"]:
-                lines.append(
-                    f"SSID: {item['ssid']} | BSSID: {item['bssid']} | 信道: {item['channel']} | "
-                    f"信号: {item['signal_dbm']} dBm | Beacon: {item['beacon_count']} | "
-                    f"Probe Response: {item['probe_response_count']}"
-                )
-        self.pcap.setPlainText("\n".join(lines))
-        self.statusBar().showMessage(f"被动监听完成 · {result['frame_count']} 个管理帧")
-
-    def _open_capture(self):
-        path, _ = QFileDialog.getOpenFileName(self, "选择抓包文件", "",
-                                              "Capture files (*.pcap *.pcapng);;All files (*.*)")
-        if path:
-            self._async(lambda: review_capture(path), self.pcap.setPlainText)
-
     def _error(self, message):
-        self.statusBar().showMessage("任务失败")
+        self.statusBar().showMessage("任务失败 · 未生成扫描结果")
         QMessageBox.warning(self, "操作失败", message)
