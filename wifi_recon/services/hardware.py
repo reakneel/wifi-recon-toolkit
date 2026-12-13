@@ -89,7 +89,7 @@ def _wireless_hint(row: dict) -> bool:
         "friendly_name", "driver_info", "pnp_device_id",
     )).casefold()
     return bool(re.search(
-        r"wi[ -]?fi|wireless|wlan|802\.11|ar9271|ax\s?200|atheros",
+        r"wi[ -]?fi|wireless|wlan|802\.11|ar9271|ax\s?200",
         searchable,
     ))
 
