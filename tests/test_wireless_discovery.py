@@ -256,6 +256,15 @@ class NpcapParserTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "无法安全映射"):
             match_capture_interface({"name": "AR9271"}, [])
 
+    def test_monitor_parser_preserves_real_frame_timestamp(self):
+        fields = [
+            "0x0008", "Cafe", "aa:bb:cc:dd:ee:01", "6", "-48", "2437",
+            "1", "2", "4", "4", "", "", "", "1", "1797206400.250000000",
+        ]
+        parsed = parse_80211_rows("\\t".join(fields))
+        self.assertEqual(parsed["networks"][0]["observed_at"], "2026-12-14T00:00:00.250+00:00")
+        self.assertEqual(parsed["networks"][0]["scan_freshness"], "current-scan")
+
     def test_hidden_beacon_and_named_probe_response_are_one_bssid(self):
         text = (
             "0x0008\t\taa:bb:cc:dd:ee:01\t6\t-48\t2437\n"
