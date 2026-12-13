@@ -1,30 +1,75 @@
+"""Windows hardware and capture-stack diagnostics."""
+from __future__ import annotations
+
+import ctypes
 import os
 import platform
 import shutil
+
 from wifi_recon.core.commands import run_command
-from wifi_recon.services.hardware import assess_wireless_hardware
+from wifi_recon.services.hardware import enumerate_windows_adapters
+from wifi_recon.services.pcap_review import list_capture_interfaces
+from wifi_recon.services.windows_wifi import parse_managed_interfaces
 
 
-def collect_diagnostics():
-    adapter = run_command(["powershell", "-NoProfile", "-NonInteractive", "-Command",
-        "Get-NetAdapter | Select-Object Name,InterfaceDescription,Status,MacAddress | Format-List"])
-    pnp = run_command(["powershell", "-NoProfile", "-NonInteractive", "-Command",
-        "Get-PnpDevice -Class Net -PresentOnly:$false | Select-Object Status,Class,FriendlyName,InstanceId | Format-List"], timeout=35)
-    caps = run_command(["netsh", "wlan", "show", "wirelesscapabilities"])
-    interfaces = run_command(["netsh", "wlan", "show", "interfaces"])
-    paths = [r"C:\\Windows\\System32\\Npcap\\wpcap.dll",
-             r"C:\\Windows\\System32\\Npcap\\Packet.dll",
-             r"C:\\Windows\\System32\\drivers\\npcap.sys"]
-    adapter_text = adapter.stdout or adapter.stderr
-    caps_text = caps.stdout or caps.stderr
-    assessment = assess_wireless_hardware(adapter_text, caps_text)
+def _is_admin() -> bool:
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError, OSError):
+        return False
+
+
+def collect_diagnostics() -> dict:
+    """Return structured, live device records plus raw command output."""
+    notes: list[str] = []
+    try:
+        adapters = enumerate_windows_adapters()
+    except Exception as exc:
+        adapters = []
+        notes.append(f"Windows 网卡枚举失败：{exc}")
+
+    wlan = run_command(["netsh", "wlan", "show", "interfaces"], timeout=20)
+    capabilities = run_command(["netsh", "wlan", "show", "wirelesscapabilities"], timeout=20)
+    try:
+        capture_interfaces = list_capture_interfaces()
+        capture_raw = "\\n".join(
+            f"{item['id']}. {item['name']} | GUID={item.get('interface_guid') or 'unknown'}"
+            for item in capture_interfaces
+        )
+    except Exception as exc:
+        capture_interfaces = []
+        capture_raw = str(exc)
+        notes.append(f"Npcap/TShark 接口枚举失败：{exc}")
+
+    root = os.environ.get("SystemRoot", r"C:\Windows")
+    npcap_paths = [
+        os.path.join(root, "System32", "Npcap", "wpcap.dll"),
+        os.path.join(root, "System32", "Npcap", "Packet.dll"),
+        os.path.join(root, "System32", "drivers", "npcap.sys"),
+        os.path.join(root, "System32", "Npcap", "WlanHelper.exe"),
+    ]
+    existing = [path for path in npcap_paths if os.path.exists(path)]
+    if not shutil.which("tshark"):
+        notes.append("PATH 中没有 tshark.exe；Npcap 接口枚举和被动扫描不可用。")
+    if not existing:
+        notes.append("常见 Npcap 文件路径均未检测到；请确认 Npcap 安装状态。")
+    if not adapters:
+        notes.append("未枚举到任何网络设备；请检查 Windows 设备管理器和 CIM/NetAdapter 服务。")
+    wireless = [item for item in adapters if item.get("is_wireless")]
+    if not wireless:
+        notes.append("Windows 设备清单中没有识别到无线网卡；不会显示虚构的默认网卡。")
+    managed = parse_managed_interfaces(wlan.stdout) if wlan.returncode == 0 else []
     return {
         "os": platform.platform(),
-        "adapters": adapter_text or "无法读取网卡信息",
-        "pnp_devices": pnp.stdout or pnp.stderr or "无法读取 PnP 网卡设备信息",
-        "wireless_capabilities": caps_text or "无法读取 WLAN 能力",
-        "interfaces": interfaces.stdout or interfaces.stderr or "未发现 WLAN 接口",
-        "hardware_assessment": assessment,
-        "npcap_files": [p for p in paths if os.path.exists(p)],
+        "is_admin": _is_admin(),
+        "adapters": adapters,
+        "wireless_adapters": wireless,
+        "managed_interfaces": managed,
+        "wlan_interfaces_raw": wlan.stdout or wlan.stderr,
+        "wireless_capabilities": capabilities.stdout or capabilities.stderr,
+        "capture_interfaces": capture_interfaces,
+        "capture_interfaces_raw": capture_raw,
         "tshark": shutil.which("tshark"),
+        "npcap_files": existing,
+        "notes": notes,
     }
