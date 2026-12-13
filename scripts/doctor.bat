@@ -18,7 +18,7 @@ powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "[Console]::Outpu
 echo.
 
 echo === Signed network drivers ===
-powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-CimInstance Win32_PnPSignedDriver -Filter \"DeviceClass='NET'\" | Format-List DeviceName,DeviceID,DriverProviderName,DriverVersion,DriverDate,InfName"
+powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceClass -eq 'NET' } | Format-List DeviceName,DeviceID,DriverProviderName,DriverVersion,DriverDate,InfName"
 echo.
 echo === PnP network devices (including non-present) ===
 powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-PnpDevice -Class Net -PresentOnly:$false | Format-List Status,FriendlyName,InstanceId"
