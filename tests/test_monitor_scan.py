@@ -60,8 +60,8 @@ class MonitorScanTests(unittest.TestCase):
     ):
         match.return_value = {
             "id": 4,
-            "name": r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222} (AR9271)",
-            "interface_path": r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222}",
+            "name": r"\Device\NPF_{22222222-2222-2222-2222-222222222222} (AR9271)",
+            "interface_path": r"\Device\NPF_{22222222-2222-2222-2222-222222222222}",
             "interface_guid": GUID,
         }
 
@@ -95,7 +95,7 @@ class MonitorScanTests(unittest.TestCase):
         tshark_calls = [call.args[0] for call in run.call_args_list if call.args[0][0] == "tshark.exe"]
         self.assertEqual(len(tshark_calls), 1)
         self.assertIn("-I", tshark_calls[0])
-        self.assertIn(r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222}", tshark_calls[0])
+        self.assertIn(r"\Device\NPF_{22222222-2222-2222-2222-222222222222}", tshark_calls[0])
 
     @patch("wifi_recon.services.pcap_review._tshark_path", return_value="tshark.exe")
     @patch("wifi_recon.services.pcap_review._wlanhelper_path", return_value="WlanHelper.exe")
@@ -104,7 +104,7 @@ class MonitorScanTests(unittest.TestCase):
     @patch("wifi_recon.services.pcap_review.run_command")
     def test_sweep_deduplicates_same_bssid_across_channels(self, run, _admin, match, _helper, _tshark):
         match.return_value = {
-            "interface_path": r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222}",
+            "interface_path": r"\Device\NPF_{22222222-2222-2222-2222-222222222222}",
             "interface_guid": GUID,
         }
         current_channel = {"value": None}
@@ -147,7 +147,7 @@ class MonitorScanTests(unittest.TestCase):
         self, run, _admin, match, _helper, _tshark
     ):
         match.return_value = {
-            "interface_path": r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222}",
+            "interface_path": r"\Device\NPF_{22222222-2222-2222-2222-222222222222}",
             "interface_guid": GUID,
         }
 
@@ -184,7 +184,7 @@ class MonitorScanTests(unittest.TestCase):
     def test_refuses_adapter_without_monitor_driver_capability(
         self, run, _admin, match, _helper, _tshark
     ):
-        match.return_value = {"interface_path": r"\\Device\\NPF_{22222222-2222-2222-2222-222222222222}"}
+        match.return_value = {"interface_path": r"\Device\NPF_{22222222-2222-2222-2222-222222222222}"}
         run.return_value = CommandResult(["WlanHelper.exe"], 0, "managed", "")
         with patch("wifi_recon.services.pcap_review._require_npcap_raw_80211", return_value=[]):
             with self.assertRaisesRegex(RuntimeError, "没有向 Npcap 暴露 Monitor Mode"):
