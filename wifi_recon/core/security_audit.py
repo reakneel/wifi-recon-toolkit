@@ -169,10 +169,18 @@ def _parse_integer_values(value) -> set[int]:
     return values
 
 
-def _suite_type_values(value) -> set[int]:
+def _suite_type_values(value, names: dict[int, str] | None = None) -> set[int]:
     result = _parse_integer_values(value)
     if result:
         return {item & 0xFF for item in result}
+    text = str(value or "").casefold()
+    if names:
+        result = {
+            number for number, label in names.items()
+            if label.casefold() in text
+        }
+        if result:
+            return result
     # Some TShark versions render a vendor suite as 00:50:f2:04.
     import re
     parts = re.findall(r"[0-9a-fA-F]{2}", str(value or ""))
@@ -195,13 +203,13 @@ def parse_tshark_security_fields(
     elif str(privacy_value).strip() in {"1", "True", "true"}:
         privacy = True
 
-    rsn_akms = _parse_integer_values(rsn_akm_value)
-    wpa_akms = _parse_integer_values(wpa_akm_value)
+    rsn_akms = _suite_type_values(rsn_akm_value, AKM_NAMES)
+    wpa_akms = _suite_type_values(wpa_akm_value, AKM_NAMES)
     ciphers = (
-        _parse_integer_values(rsn_pairwise_value)
-        | _parse_integer_values(rsn_group_value)
-        | _suite_type_values(wpa_pairwise_value)
-        | _suite_type_values(wpa_group_value)
+        _suite_type_values(rsn_pairwise_value, CIPHER_NAMES)
+        | _suite_type_values(rsn_group_value, CIPHER_NAMES)
+        | _suite_type_values(wpa_pairwise_value, CIPHER_NAMES)
+        | _suite_type_values(wpa_group_value, CIPHER_NAMES)
     )
     cipher_names = sorted({CIPHER_NAMES.get(value, f"Cipher-{value}") for value in ciphers})
 
