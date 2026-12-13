@@ -128,6 +128,11 @@ class MainWindow(QMainWindow):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table)
+        layout.addWidget(QLabel("本次扫描原始结果 / 后端诊断"))
+        self.scan_log = QTextEdit()
+        self.scan_log.setReadOnly(True)
+        self.scan_log.setMaximumHeight(110)
+        layout.addWidget(self.scan_log)
         widget.setLayout(layout)
         self.tabs.addTab(widget, "Wi-Fi 发现")
 
@@ -289,7 +294,7 @@ class MainWindow(QMainWindow):
             f"扫描结束 · {len(rows)} 个本轮 AP · {len(self.scan_rows)} 个会话 AP · "
             f"网卡 {adapter.get('display_name', adapter.get('name', '未知'))}"
         )
-        self.pcap.setPlainText(raw) if hasattr(self, "pcap") else None
+        self.scan_log.setPlainText(raw)
 
     def _export_scan(self):
         if not self.scan_rows:
