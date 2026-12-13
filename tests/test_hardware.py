@@ -15,7 +15,7 @@ PAYLOAD = {
             "status_code": 2,
             "mac": "AA:BB:CC:DD:EE:01",
             "interface_guid": "{11111111-1111-1111-1111-111111111111}",
-            "pnp_device_id": "PCI\\\\VEN_8086&DEV_2723",
+            "pnp_device_id": "PCI\\VEN_8086&DEV_2723",
             "physical_adapter": True,
             "net_enabled": True,
             "manufacturer": "Intel",
@@ -27,7 +27,7 @@ PAYLOAD = {
             "status_code": 5,
             "mac": "AA:BB:CC:DD:EE:02",
             "interface_guid": "{22222222-2222-2222-2222-222222222222}",
-            "pnp_device_id": "USB\\\\VID_0CF3&PID_9271",
+            "pnp_device_id": "USB\\VID_0CF3&PID_9271",
             "physical_adapter": True,
             "net_enabled": False,
             "manufacturer": "Qualcomm Atheros",
@@ -44,7 +44,7 @@ PAYLOAD = {
             "interface_guid": "{11111111-1111-1111-1111-111111111111}",
             "hardware_interface": True,
             "virtual": False,
-            "pnp_device_id": "PCI\\\\VEN_8086&DEV_2723",
+            "pnp_device_id": "PCI\\VEN_8086&DEV_2723",
             "source": "Get-NetAdapter",
         }
     ],
@@ -52,7 +52,7 @@ PAYLOAD = {
         {
             "status": "Error",
             "friendly_name": "Qualcomm Atheros AR9271 Wireless Network Adapter",
-            "instance_id": "USB\\\\VID_0CF3&PID_9271",
+            "instance_id": "USB\\VID_0CF3&PID_9271",
             "pnp_class": "Net",
             "source": "Get-PnpDevice",
         }
@@ -88,7 +88,7 @@ class HardwareInventoryTests(unittest.TestCase):
             "pnp_devices": [{
                 "status": "OK",
                 "friendly_name": "USB Wireless Adapter",
-                "instance_id": "USB\\\\VID_1234",
+                "instance_id": "USB\\VID_1234",
                 "pnp_class": "Net",
             }],
         })
