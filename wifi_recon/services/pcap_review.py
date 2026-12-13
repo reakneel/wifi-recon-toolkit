@@ -25,9 +25,15 @@ FIELD_ARGS = [
 
 def _tshark_path() -> str:
     path = shutil.which("tshark") or shutil.which("tshark.exe")
-    if not path:
-        raise RuntimeError("未找到 TShark。请安装 Wireshark，并将 tshark.exe 加入 PATH。")
-    return path
+    if path:
+        return path
+    program_files = [os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")]
+    for root in program_files:
+        if root:
+            candidate = Path(root) / "Wireshark" / "tshark.exe"
+            if candidate.is_file():
+                return str(candidate)
+    raise RuntimeError("未找到 TShark。请安装 Wireshark，或将 tshark.exe 所在目录加入 PATH。")
 
 
 def _wlanhelper_path() -> str:
