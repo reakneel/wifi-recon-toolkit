@@ -300,11 +300,14 @@ class HistoryStore:
             raise ValueError("GPS 坐标超出有效范围。")
         if session_id is None:
             session_id = self.record_scan(rows, source="gps-associated")
-        observed_at = str(gps_fix.get("observed_at") or _timestamp())
+        gps_observed_at = str(gps_fix.get("observed_at") or _timestamp())
         with self._connect() as db:
-            exists = db.execute("SELECT 1 FROM scan_sessions WHERE id = ?", (session_id,)).fetchone()
-            if not exists:
+            session = db.execute(
+                "SELECT started_at FROM scan_sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+            if not session:
                 raise ValueError("指定的扫描会话不存在，无法关联 GPS。")
+            scan_observed_at = str(session["started_at"] or gps_observed_at)
             db.execute("DELETE FROM geo_observations WHERE session_id = ?", (session_id,))
             for row in rows or []:
                 properties = {
@@ -317,6 +320,7 @@ class HistoryStore:
                     "authentication": str(row.get("authentication") or "Unknown"),
                     "encryption": str(row.get("encryption") or "Unknown"),
                     "gps_source": str(gps_fix.get("source") or "user-imported NMEA"),
+                    "gps_fix_observed_at": gps_observed_at,
                 }
                 if not properties["bssid"]:
                     continue
@@ -324,7 +328,7 @@ class HistoryStore:
                     """INSERT INTO geo_observations
                        (session_id, observed_at, latitude, longitude, properties_json)
                        VALUES (?, ?, ?, ?, ?)""",
-                    (session_id, observed_at, latitude, longitude,
+                    (session_id, str(row.get("observed_at") or scan_observed_at), latitude, longitude,
                      json.dumps(properties, ensure_ascii=False)),
                 )
             for device in bluetooth_devices or []:
@@ -335,12 +339,13 @@ class HistoryStore:
                     "rssi": _integer(device.get("rssi")),
                     "service_uuids": list(device.get("service_uuids") or []),
                     "gps_source": str(gps_fix.get("source") or "user-imported NMEA"),
+                    "gps_fix_observed_at": gps_observed_at,
                 }
                 db.execute(
                     """INSERT INTO geo_observations
                        (session_id, observed_at, latitude, longitude, properties_json)
                        VALUES (?, ?, ?, ?, ?)""",
-                    (session_id, observed_at, latitude, longitude,
+                    (session_id, str(device.get("observed_at") or gps_observed_at), latitude, longitude,
                      json.dumps(properties, ensure_ascii=False)),
                 )
         return session_id
