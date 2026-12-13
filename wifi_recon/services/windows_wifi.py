@@ -266,28 +266,7 @@ def scan_wifi(
     if managed and not monitor_active:
         if progress_callback:
             progress_callback(f"正在通过 Windows WLAN API 扫描 {managed.get('name') or managed.get('guid')}……")
-        try:
-            result = _scan_managed(adapter, managed, progress_callback) if progress_callback else _scan_managed(adapter, managed)
-        except Exception as managed_error:
-            if not _monitor_mode_supported(adapter):
-                raise
-            if progress_callback:
-                progress_callback(
-                    "Windows WLAN 托管扫描失败，驱动支持 Monitor Mode；正在尝试 Npcap 被动扫描……"
-                )
-            try:
-                rows, raw = scan_monitor_adapter(
-                    adapter, channels=monitor_channels, dwell_seconds=dwell_seconds,
-                    progress_callback=progress_callback,
-                )
-            except Exception as monitor_error:
-                raise RuntimeError(
-                    f"Windows WLAN 托管扫描失败：{managed_error}\n"
-                    f"Npcap Monitor 回退也失败：{monitor_error}"
-                ) from monitor_error
-            return rows, (
-                f"Windows WLAN 托管扫描失败，已回退到 Npcap Monitor：{managed_error}\n\n{raw}"
-            )
+        result = _scan_managed(adapter, managed, progress_callback) if progress_callback else _scan_managed(adapter, managed)
         if progress_callback:
             progress_callback(f"Windows WLAN 扫描完成：本轮识别 {len(result[0])} 个 BSSID。")
         return result
