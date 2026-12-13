@@ -1,16 +1,18 @@
 import ctypes
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from wifi_recon.services.windows_wlan_api import (
     DWORD, GUID, HANDLE, WLAN_BSS_ENTRY, WLAN_BSS_LIST_HEADER,
-    WLAN_NOTIFICATION_DATA, parse_bss_entries, parse_bss_entry,
+    WLAN_NOTIFICATION_DATA, _filetime_to_iso, filter_bss_entries_for_scan,
+    parse_bss_entries, parse_bss_entry,
     scan_managed_interface,
 )
 
 
 def make_entry(ssid="Cafe", bssid=(0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x01),
-               rssi=-55, frequency_khz=2437000, quality=72):
+               rssi=-55, frequency_khz=2437000, quality=72, host_timestamp=0):
     entry = WLAN_BSS_ENTRY()
     encoded = ssid.encode("utf-8")
     entry.dot11Ssid.uSSIDLength = len(encoded)
@@ -25,6 +27,7 @@ def make_entry(ssid="Cafe", bssid=(0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x01),
     entry.usBeaconPeriod = 100
     entry.usCapabilityInformation = 0x0010
     entry.ulChCenterFrequency = frequency_khz
+    entry.ullHostTimestamp = host_timestamp
     return entry
 
 
@@ -136,6 +139,34 @@ class NativeWlanBssTests(unittest.TestCase):
         ])
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["signal_dbm"], -44)
+
+    def test_filetime_timestamp_and_current_scan_window_filter(self):
+        started = datetime(2026, 12, 14, 0, 0, 0, tzinfo=timezone.utc)
+        finished = started + timedelta(seconds=8)
+        filetime = int((started.timestamp() + 11_644_473_600 + 3) * 10_000_000)
+        observed_at = _filetime_to_iso(filetime)
+        self.assertTrue(observed_at.startswith("2026-12-14T00:00:03"))
+        rows, stale = filter_bss_entries_for_scan([
+            {"bssid": "aa:bb:cc:dd:ee:01", "observed_at": observed_at},
+            {"bssid": "aa:bb:cc:dd:ee:02", "observed_at": "2026-12-13T23:59:00+00:00"},
+            {"bssid": "aa:bb:cc:dd:ee:03", "observed_at": None},
+        ], started, finished)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(stale, 1)
+        self.assertEqual(rows[0]["scan_freshness"], "current-scan")
+        self.assertEqual(rows[1]["scan_freshness"], "timestamp-unavailable")
+
+    def test_duplicate_bss_uses_strongest_rssi_and_latest_observation_time(self):
+        started = datetime(2026, 12, 14, 0, 0, 0, tzinfo=timezone.utc)
+        old_filetime = int((started.timestamp() + 11_644_473_600 - 30) * 10_000_000)
+        new_filetime = int((started.timestamp() + 11_644_473_600 + 5) * 10_000_000)
+        rows = parse_bss_entries([
+            make_entry(rssi=-40, host_timestamp=old_filetime),
+            make_entry(rssi=-55, host_timestamp=new_filetime),
+        ])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["signal_dbm"], -40)
+        self.assertTrue(rows[0]["observed_at"].startswith("2026-12-14T00:00:05"))
 
     def test_frequency_to_channel_mapping_for_24_5_and_6_ghz(self):
         from wifi_recon.services.windows_wlan_api import channel_from_frequency_khz
