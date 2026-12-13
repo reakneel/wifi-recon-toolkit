@@ -90,7 +90,7 @@ class WindowsWifiParserTests(unittest.TestCase):
     @patch("wifi_recon.services.windows_wifi.find_managed_interface")
     @patch("wifi_recon.services.windows_wifi._scan_managed")
     def test_auto_backend_uses_managed_wlan_when_interface_exists(self, scan, find):
-        adapter = {"name": "Wi-Fi", "is_wireless": True}
+        adapter = {"name": "Wi-Fi", "is_wireless": True, "is_physical": True}
         interface = {"name": "Wi-Fi", "guid": "guid"}
         find.return_value = interface
         scan.return_value = ([{"ssid": "Cafe", "bssid": "aa:bb:cc:dd:ee:01"}], "raw")
@@ -102,7 +102,7 @@ class WindowsWifiParserTests(unittest.TestCase):
     @patch("wifi_recon.services.windows_wifi.find_managed_interface", return_value=None)
     @patch("wifi_recon.services.windows_wifi.scan_monitor_adapter")
     def test_auto_backend_uses_monitor_backend_when_no_managed_interface(self, scan, _find):
-        adapter = {"name": "", "description": "Qualcomm Atheros AR9271", "is_wireless": True}
+        adapter = {"name": "", "description": "Qualcomm Atheros AR9271", "is_wireless": True, "is_physical": True}
         scan.return_value = ([{"ssid": "Cafe", "bssid": "aa:bb:cc:dd:ee:01"}], "monitor")
         rows, raw = scan_wifi(adapter, backend="auto")
         self.assertEqual(len(rows), 1)
@@ -112,7 +112,7 @@ class WindowsWifiParserTests(unittest.TestCase):
     @patch("wifi_recon.services.windows_wifi.find_managed_interface", return_value=None)
     def test_explicit_managed_backend_refuses_wrong_adapter(self, _find):
         with self.assertRaisesRegex(RuntimeError, "没有对应的 Windows WLAN 托管接口"):
-            scan_wifi({"name": "Wi-Fi", "is_wireless": True}, backend="managed")
+            scan_wifi({"name": "Wi-Fi", "is_wireless": True, "is_physical": True}, backend="managed")
 
     @patch("wifi_recon.services.windows_wifi._check_wlan_service")
     @patch("wifi_recon.services.windows_wifi.scan_managed_interface")
@@ -142,9 +142,17 @@ class WindowsWifiParserTests(unittest.TestCase):
         self.assertEqual(rows, [])
         self.assertIn("本轮 BSS 列表为空", raw)
 
+    def test_unknown_physical_adapter_is_rejected_before_scan(self):
+        with self.assertRaisesRegex(RuntimeError, "物理硬件身份未通过"):
+            scan_wifi({
+                "name": "Wi-Fi", "display_name": "Unknown Wireless Adapter",
+                "is_wireless": True, "is_physical": None, "is_virtual": None,
+                "status": "Up",
+            })
+
     @patch("wifi_recon.services.windows_wifi.find_managed_interface")
     def test_virtual_wireless_adapter_is_rejected_before_scan(self, find):
-        with self.assertRaisesRegex(RuntimeError, "虚拟/非物理接口"):
+        with self.assertRaisesRegex(RuntimeError, "物理硬件身份未通过"):
             scan_wifi({
                 "name": "Wi-Fi Direct Virtual Adapter",
                 "display_name": "Microsoft Wi-Fi Direct Virtual Adapter",
@@ -157,7 +165,7 @@ class WindowsWifiParserTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "当前状态为 Hardware disabled"):
             scan_wifi({
                 "name": "Wi-Fi", "display_name": "Intel AX200",
-                "is_wireless": True, "status": "Hardware disabled",
+                "is_wireless": True, "is_physical": True, "is_virtual": False, "status": "Hardware disabled",
             })
         find.assert_not_called()
 
