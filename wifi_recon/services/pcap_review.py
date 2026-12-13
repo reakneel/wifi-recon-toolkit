@@ -67,7 +67,7 @@ def _npcap_dot11_support() -> bool | None:
     """Read Npcap's documented Dot11Support install flag (None if unavailable)."""
     try:
         import winreg
-        key_path = r"SYSTEM\\CurrentControlSet\\Services\\npcap\\Parameters"
+        key_path = r"SYSTEM\CurrentControlSet\Services\npcap\Parameters"
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path) as key:
             value, _kind = winreg.QueryValueEx(key, "Dot11Support")
         return bool(int(value))
