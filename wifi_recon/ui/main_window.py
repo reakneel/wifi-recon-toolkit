@@ -388,9 +388,9 @@ class MainWindow(QMainWindow):
                 f"{item.get('id')}. {item.get('name')} · GUID={item.get('interface_guid') or '未知'}"
             )
         lines.extend(["", "=== 未通过项 / 提示 ===", *report.get("notes", [])])
-        self.capture_interfaces_output.setPlainText("\\n".join(lines))
         if report.get("interfaces"):
             self._show_capture_interfaces(report["interfaces"])
+        self.capture_interfaces_output.setPlainText("\\n".join(lines))
         self.statusBar().showMessage(labels.get(status, status))
 
     def _show_capture_interfaces(self, interfaces: list[dict]):
