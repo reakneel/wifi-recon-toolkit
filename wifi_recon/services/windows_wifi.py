@@ -177,7 +177,7 @@ def scan_wifi(adapter: dict | None = None, backend: str = "auto",
     """Scan the selected physical adapter using its real available backend."""
     if adapter is None:
         candidates = [item for item in enumerate_windows_adapters()
-                      if item.get("is_wireless") and item.get("is_physical") is not False and item.get("is_virtual") is not True]
+                      if item.get("is_wireless") and item.get("is_physical") is True and item.get("is_virtual") is not True]
         if not candidates:
             raise RuntimeError("没有枚举到可用的无线网卡。请先刷新真实网卡清单并检查驱动/设备管理器。")
         adapter = candidates[0]
@@ -186,10 +186,10 @@ def scan_wifi(adapter: dict | None = None, backend: str = "auto",
         raise RuntimeError(
             f"所选设备 {adapter.get('display_name')} 未被识别为无线网卡；请不要对虚拟/有线网卡发起 Wi-Fi 扫描。"
         )
-    if adapter.get("is_physical") is False or adapter.get("is_virtual") is True:
+    if adapter.get("is_physical") is not True or adapter.get("is_virtual") is True:
         raise RuntimeError(
-            f"所选设备 {adapter.get('display_name') or adapter.get('description')} 被 Windows 标记为虚拟/非物理接口；"
-            "请改选真实物理无线网卡。"
+            f"所选设备 {adapter.get('display_name') or adapter.get('description')} 的物理硬件身份未通过 Windows 元数据确认；"
+            "请刷新网卡清单并选择 Windows 明确标记为物理硬件的无线网卡。"
         )
     status = str(adapter.get("status") or adapter.get("pnp_status") or "").casefold()
     if "disabled" in status or "not present" in status or "hardware not present" in status:
