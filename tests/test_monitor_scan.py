@@ -148,6 +148,8 @@ class MonitorScanTests(unittest.TestCase):
         self.assertEqual(rows[0]["ssid"], "Cafe")
         self.assertEqual(rows[0]["beacon_count"], 1)
         self.assertEqual(rows[0]["probe_response_count"], 1)
+        self.assertEqual(rows[0]["channel_num"], 6)
+        self.assertEqual(rows[0]["band"], "2.4 GHz")
 
     @patch("wifi_recon.services.pcap_review._tshark_path", return_value="tshark.exe")
     @patch("wifi_recon.services.pcap_review._wlanhelper_path", return_value="WlanHelper.exe")
