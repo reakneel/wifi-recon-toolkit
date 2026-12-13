@@ -238,7 +238,8 @@ def scan_managed_interface(interface_guid: str, timeout_seconds: float = 8.0) ->
             )
         if scan_failed.is_set():
             reason = failure_reason["code"]
-            raise RuntimeError(f"Windows WLAN 驱动报告扫描失败：{_win_error(reason)}")
+            detail = _win_error(reason) if reason else "驱动未提供 WLAN_REASON_CODE。"
+            raise RuntimeError(f"Windows WLAN 驱动报告扫描失败：{detail}")
 
         status = api.WlanGetNetworkBssList(
             handle, byref(target_guid), None, DOT11_BSS_TYPE_ANY, False, None, byref(bss_pointer)
