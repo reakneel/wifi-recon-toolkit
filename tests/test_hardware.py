@@ -1,52 +1,109 @@
+import json
 import unittest
-from wifi_recon.services.hardware import assess_wireless_hardware, parse_adapter_inventory
+from unittest.mock import patch
 
-ADAPTERS = '''Name : WLAN
-InterfaceDescription : Intel(R) Wi-Fi 6 AX200 160MHz
-Status : Up
-MacAddress : aa:bb:cc:dd:ee:ff
+from wifi_recon.services.hardware import (
+    enumerate_windows_adapters, parse_windows_adapter_inventory,
+)
 
-Name : WLAN 2
-InterfaceDescription : Qualcomm Atheros AR9271 Wireless Network Adapter
-Status : Not Present
-MacAddress :
-'''
-CAPS = '''接口名称: WLAN
-网络监视模式 : 不支持
-'''
-PROFILE = {"ar9271": {"monitor_mode_confirmed": True,
-                      "confirmation_note": "用户实机验证"}}
 
-class HardwareTests(unittest.TestCase):
-    def test_inventory(self):
-        rows = parse_adapter_inventory(ADAPTERS)
+PAYLOAD = {
+    "cim_adapters": [
+        {
+            "name": "Wi-Fi",
+            "description": "Intel(R) Wi-Fi 6 AX200 160MHz",
+            "status_code": 2,
+            "mac": "AA:BB:CC:DD:EE:01",
+            "interface_guid": "{11111111-1111-1111-1111-111111111111}",
+            "pnp_device_id": "PCI\\\\VEN_8086&DEV_2723",
+            "physical_adapter": True,
+            "net_enabled": True,
+            "manufacturer": "Intel",
+            "source": "Win32_NetworkAdapter",
+        },
+        {
+            "name": "",
+            "description": "Qualcomm Atheros AR9271 Wireless Network Adapter",
+            "status_code": 5,
+            "mac": "AA:BB:CC:DD:EE:02",
+            "interface_guid": "{22222222-2222-2222-2222-222222222222}",
+            "pnp_device_id": "USB\\\\VID_0CF3&PID_9271",
+            "physical_adapter": True,
+            "net_enabled": False,
+            "manufacturer": "Qualcomm Atheros",
+            "source": "Win32_NetworkAdapter",
+        },
+    ],
+    "net_adapters": [
+        {
+            "name": "Wi-Fi",
+            "description": "Intel(R) Wi-Fi 6 AX200 160MHz",
+            "status": "Up",
+            "mac": "AA:BB:CC:DD:EE:01",
+            "if_index": 12,
+            "interface_guid": "{11111111-1111-1111-1111-111111111111}",
+            "hardware_interface": True,
+            "virtual": False,
+            "pnp_device_id": "PCI\\\\VEN_8086&DEV_2723",
+            "source": "Get-NetAdapter",
+        }
+    ],
+    "pnp_devices": [
+        {
+            "status": "Error",
+            "friendly_name": "Qualcomm Atheros AR9271 Wireless Network Adapter",
+            "instance_id": "USB\\\\VID_0CF3&PID_9271",
+            "pnp_class": "Net",
+            "source": "Get-PnpDevice",
+        }
+    ],
+}
+
+
+class HardwareInventoryTests(unittest.TestCase):
+    def test_merges_cim_netadapter_and_pnp_using_stable_ids(self):
+        rows = parse_windows_adapter_inventory(PAYLOAD)
         self.assertEqual(len(rows), 2)
-        self.assertEqual(rows[1]["status"], "Not Present")
+        ax = next(row for row in rows if "AX200" in row["description"])
+        ar = next(row for row in rows if "AR9271" in row["description"])
+        self.assertEqual(ax["name"], "Wi-Fi")
+        self.assertEqual(ax["if_index"], 12)
+        self.assertEqual(ax["interface_guid"], "11111111-1111-1111-1111-111111111111")
+        self.assertTrue(ax["is_wireless"])
+        self.assertTrue(ax["is_physical"])
+        self.assertIn("Get-NetAdapter", ax["sources"])
+        self.assertEqual(ar["status"], "Hardware disabled")
+        self.assertTrue(ar["is_wireless"])
+        self.assertTrue(ar["is_physical"])
+        self.assertEqual(ar["pnp_status"], "Error")
 
-    def test_ax200_not_monitor_but_ar9271_user_confirmed(self):
-        result = assess_wireless_hardware(ADAPTERS, CAPS, PROFILE)
-        self.assertFalse(result["monitor_mode_supported"])
-        self.assertFalse(result["ar9271_present"])
-        self.assertTrue(result["ar9271_monitor_mode_confirmed"])
-        self.assertEqual(result["ar9271_state"], "disabled_or_not_enumerated")
-        self.assertIn("不代表不支持", result["next_step"])
-        self.assertIn("用户已验证支持", result["findings"][1]["monitor_mode"])
-
-    def test_ar9271_present(self):
-        adapters = ADAPTERS.replace("Status : Not Present", "Status : Disconnected")
-        result = assess_wireless_hardware(adapters, CAPS, PROFILE)
-        self.assertTrue(result["ar9271_present"])
-        self.assertEqual(result["ar9271_state"], "present")
-        self.assertIn("已启用", result["next_step"])
-
-    def test_table_inventory_format(self):
-        table = "Name                       InterfaceDescription                             Status\n" \
-                "WLAN                       Intel(R) Wi-Fi 6 AX200 160MHz                    Up\n" \
-                "WLAN 2                     Qualcomm Atheros AR9271 Wireless Network Adapter Not Present\n"
-        rows = parse_adapter_inventory(table)
+    def test_accepts_json_payload(self):
+        rows = parse_windows_adapter_inventory(json.dumps(PAYLOAD))
         self.assertEqual(len(rows), 2)
-        self.assertIn("AR9271", rows[1]["description"])
-        self.assertEqual(rows[1]["status"], "Not Present")
+
+    def test_preserves_unmatched_pnp_device_names(self):
+        rows = parse_windows_adapter_inventory({
+            "cim_adapters": [],
+            "net_adapters": [],
+            "pnp_devices": [{
+                "status": "OK",
+                "friendly_name": "USB Wireless Adapter",
+                "instance_id": "USB\\\\VID_1234",
+                "pnp_class": "Net",
+            }],
+        })
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["display_name"], "USB Wireless Adapter")
+        self.assertTrue(rows[0]["is_wireless"])
+
+    @patch("wifi_recon.services.hardware.run_command")
+    def test_live_enumerator_uses_powershell_and_parses_json(self, run):
+        from wifi_recon.core.commands import CommandResult
+        run.return_value = CommandResult(["powershell.exe"], 0, json.dumps(PAYLOAD), "")
+        rows = enumerate_windows_adapters()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(run.call_args.args[0][0], "powershell.exe")
+
 
 if __name__ == "__main__":
     unittest.main()
