@@ -282,6 +282,18 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 15), dwell_seconds: fl
             detail = channel_result.stderr or channel_result.stdout or "驱动拒绝设置该信道"
             log.append(f"信道 {channel}: 跳过（{detail.strip()}）")
             continue
+        # Do not count a channel as scanned just because the set command
+        # returned success. Read the driver state back before starting capture.
+        channel_state = run_command([helper, guid, "channel"], timeout=10)
+        channel_text = (channel_state.stdout + " " + channel_state.stderr).strip()
+        channel_match = re.search(r"(?<!\\d)(\\d{1,3})(?!\\d)", channel_text)
+        actual_channel = int(channel_match.group(1)) if channel_match else None
+        if channel_state.returncode != 0 or actual_channel != int(channel):
+            log.append(
+                f"信道 {channel}: 跳过（设置后回读为 {actual_channel if actual_channel is not None else '未知'}；"
+                f"{channel_text or '驱动未返回当前信道'}）"
+            )
+            continue
         parsed = _capture_channel(interface["interface_path"], int(channel), float(dwell_seconds))
         scanned_channels += 1
         log.append(f"信道 {channel}: {parsed['frame_count']} 个 Beacon/Probe Response")
