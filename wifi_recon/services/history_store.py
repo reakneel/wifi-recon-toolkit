@@ -182,10 +182,14 @@ class HistoryStore:
             candidate["observed_at"] = _normalize_observed_at(
                 candidate.get("observed_at"), session_recorded_at
             )
+            candidate["_first_observed_at"] = candidate["observed_at"]
             old = unique.get(bssid)
             if old is None:
                 unique[bssid] = candidate
                 continue
+            old["_first_observed_at"] = min(
+                old.get("_first_observed_at", old["observed_at"]), candidate["observed_at"]
+            )
             old_signal = _integer(old.get("signal_dbm"))
             candidate_signal = _integer(candidate.get("signal_dbm"))
             if candidate_signal is not None and (old_signal is None or candidate_signal > old_signal):
@@ -244,7 +248,7 @@ class HistoryStore:
                          authentication=excluded.authentication,
                          encryption=excluded.encryption,
                          last_session_id=excluded.last_session_id""",
-                    (bssid, ssid, observed_at, observed_at, signal_dbm, link_quality,
+                    (bssid, ssid, row.get("_first_observed_at", observed_at), observed_at, signal_dbm, link_quality,
                      channel, band, authentication, encryption, session_id),
                 )
                 db.execute(
