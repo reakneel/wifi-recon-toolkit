@@ -250,7 +250,7 @@ def scan_monitor_adapter(adapter: dict, channels=range(1, 14), dwell_seconds: fl
 
 def capture_passive_80211(interface_path: str, output_path: str, duration_seconds: int = 30):
     """Save a passive raw 802.11 capture from an explicitly selected Npcap path."""
-    if not isinstance(interface_path, str) or not interface_path.startswith(r"\\Device\\NPF_"):
+    if not isinstance(interface_path, str) or not interface_path.startswith(r"\Device\NPF_"):
         raise ValueError("必须选择已枚举的 Npcap 无线接口，不能使用猜测的数字编号。")
     if not 5 <= int(duration_seconds) <= 300:
         raise ValueError("抓包时长必须在 5–300 秒之间。")
