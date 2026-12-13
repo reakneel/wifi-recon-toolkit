@@ -498,6 +498,7 @@ class MainWindow(QMainWindow):
                 return
         self.latest_scan_rows = []
         self.last_history_session = None
+        self.scan_log.clear()
         self._async(
             lambda progress: scan_wifi(adapter, backend=backend, progress_callback=progress),
             self._show_scan,
@@ -765,7 +766,7 @@ class MainWindow(QMainWindow):
     def _show_progress(self, message: str):
         self.statusBar().showMessage(message)
         if hasattr(self, "scan_log"):
-            self.scan_log.setPlainText(message)
+            self.scan_log.append(message)
 
     def _task_finished(self):
         self._busy = False
