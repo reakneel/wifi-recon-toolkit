@@ -14,6 +14,9 @@ from wifi_recon.core.audit import classify_security
 from wifi_recon.services.capture_validation import evaluate_capture_metadata, inspect_capture_stack
 from wifi_recon.services.diagnostics import collect_diagnostics
 from wifi_recon.services.history_store import HistoryStore
+from wifi_recon.services.bluetooth_inventory import scan_nearby_ble
+from wifi_recon.services.gps_nmea import parse_nmea_file
+from wifi_recon.services.geojson_export import export_geojson
 from wifi_recon.services.hardware import enumerate_windows_adapters
 from wifi_recon.services.pcap_review import (
     capture_passive_80211, list_capture_interfaces,
@@ -46,6 +49,8 @@ class MainWindow(QMainWindow):
         self.ap_inventory = AccessPointInventory()
         self.capture_interfaces: list[dict] = []
         self.latest_scan_rows: list[dict] = []
+        self.bluetooth_rows: list[dict] = []
+        self.gps_fixes: list[dict] = []
         self.last_history_session: str | None = None
         self.history_store_error = ""
         try:
@@ -73,6 +78,7 @@ class MainWindow(QMainWindow):
         self._packet()
         self._diagnostics()
         self._history()
+        self._environment_map()
         self.setStatusBar(QStatusBar())
         self.statusBar().showMessage("启动中 · 正在枚举 Windows 网络设备")
         self._refresh_adapters()
@@ -260,6 +266,144 @@ class MainWindow(QMainWindow):
             )
         except Exception as exc:
             self.history_findings.setPlainText(f"读取历史数据库失败：{exc}")
+
+    def _environment_map(self):
+        widget, layout = QWidget(), QVBoxLayout()
+        controls = QHBoxLayout()
+        ble_button = QPushButton("扫描附近 BLE（被动广播）")
+        ble_button.clicked.connect(lambda: self._async(
+            lambda: scan_nearby_ble(8.0), self._show_ble_scan
+        ))
+        nmea_button = QPushButton("导入 NMEA GPS 日志")
+        nmea_button.clicked.connect(self._import_nmea)
+        export_button = QPushButton("关联当前扫描并导出 GeoJSON")
+        export_button.clicked.connect(self._geotag_and_export)
+        controls.addWidget(ble_button)
+        controls.addWidget(nmea_button)
+        controls.addWidget(export_button)
+        layout.addLayout(controls)
+
+        layout.addWidget(QLabel("GPS 位置（仅来自用户导入的 NMEA RMC 文件）"))
+        self.gps_fix_combo = QComboBox()
+        self.gps_fix_combo.setMinimumWidth(500)
+        layout.addWidget(self.gps_fix_combo)
+        self.gps_status = QLabel("尚未导入 GPS 日志。")
+        layout.addWidget(self.gps_status)
+
+        layout.addWidget(QLabel("附近 BLE 广播设备（被动接收；不会连接或配对）"))
+        self.ble_table = QTableWidget(0, 5)
+        self.ble_table.setHorizontalHeaderLabels([
+            "设备名称", "BLE 地址", "RSSI", "Service UUID", "观察时间（UTC）",
+        ])
+        self.ble_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.ble_table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.ble_table)
+
+        self.environment_log = QTextEdit()
+        self.environment_log.setReadOnly(True)
+        self.environment_log.setPlaceholderText("BLE 扫描结果、NMEA 导入报告和测绘导出状态。")
+        layout.addWidget(self.environment_log)
+        widget.setLayout(layout)
+        self.tabs.addTab(widget, "无线环境测绘")
+
+    def _show_ble_scan(self, rows: list[dict]):
+        self.bluetooth_rows = [dict(row) for row in rows]
+        self.ble_table.setRowCount(len(rows))
+        for index, item in enumerate(rows):
+            values = [
+                item.get("name"), item.get("address"), item.get("rssi"),
+                ", ".join(item.get("service_uuids") or []), item.get("observed_at"),
+            ]
+            for column, value in enumerate(values):
+                self.ble_table.setItem(index, column, QTableWidgetItem(str(value or "")))
+        self.environment_log.setPlainText(
+            f"被动 BLE 扫描完成：发现 {len(rows)} 个广播地址。\n"
+            "没有建立连接、配对或读取 GATT 特征。"
+        )
+        self.statusBar().showMessage(f"BLE 被动扫描完成 · {len(rows)} 个设备")
+
+    def _import_nmea(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "导入 NMEA GPS 日志", "", "NMEA logs (*.nmea *.log *.txt);;All files (*.*)"
+        )
+        if path:
+            self._async(lambda: parse_nmea_file(path), self._show_nmea_report)
+
+    def _show_nmea_report(self, report: dict):
+        self.gps_fixes = list(report.get("fixes") or [])
+        self.gps_fix_combo.clear()
+        for fix in self.gps_fixes:
+            label = (
+                f"{fix['observed_at']} · {fix['latitude']:.6f}, {fix['longitude']:.6f}"
+            )
+            self.gps_fix_combo.addItem(label, fix)
+        self.gps_status.setText(
+            f"导入 {report.get('source_file')} · 有效 RMC fix {len(self.gps_fixes)} · "
+            f"拒绝 {report.get('rejected_count', 0)} 行"
+        )
+        lines = [
+            f"NMEA 文件：{report.get('source_file')}",
+            f"读取语句：{report.get('lines_read', 0)} · 有效 RMC：{len(self.gps_fixes)} · "
+            f"拒绝：{report.get('rejected_count', 0)}",
+        ]
+        for item in report.get("rejected", [])[:30]:
+            lines.append(f"第 {item['line_number']} 行：{item['reason']}")
+        self.environment_log.setPlainText("\n".join(lines))
+        if self.gps_fixes:
+            self.statusBar().showMessage(f"NMEA 导入完成 · {len(self.gps_fixes)} 个有效定位点")
+
+    def _geotag_and_export(self):
+        if not self.history_store:
+            QMessageBox.warning(
+                self, "历史数据库不可用",
+                self.history_store_error or "无法初始化本地 SQLite 历史数据库。",
+            )
+            return
+        fix = self.gps_fix_combo.currentData()
+        if not fix:
+            QMessageBox.information(self, "缺少 GPS 定位", "请先导入有效的 NMEA RMC 日志。")
+            return
+        if not self.latest_scan_rows and not self.bluetooth_rows:
+            QMessageBox.information(
+                self, "没有测绘观测",
+                "请先完成一次 Wi-Fi 扫描或 BLE 被动扫描。",
+            )
+            return
+        message = (
+            f"将 {len(self.latest_scan_rows)} 个 AP 和 {len(self.bluetooth_rows)} 个 BLE 设备"
+            "关联到以下 GPS 坐标？\n\n"
+            f"{fix['latitude']:.6f}, {fix['longitude']:.6f}\n"
+            f"GPS 时间：{fix['observed_at']}（UTC）\n\n"
+            "请确认该定位时间与本轮 Wi-Fi / BLE 观测地点和时间相符。"
+            "导出的 GeoJSON 会包含 SSID、BSSID 或 BLE 地址等设备信息。"
+        )
+        answer = QMessageBox.question(
+            self, "确认 GPS 位置关联", message,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            session_id = self.history_store.record_geolocated_scan(
+                self.latest_scan_rows, fix, self.bluetooth_rows, self.last_history_session
+            )
+            observations = self.history_store.list_geo_observations(session_id)
+            path, _ = QFileDialog.getSaveFileName(
+                self, "导出无线环境 GeoJSON", "wireless-survey.geojson", "GeoJSON (*.geojson)"
+            )
+            if not path:
+                self.environment_log.append("GPS 关联已保存到本地历史库；用户取消了 GeoJSON 文件导出。")
+                return
+            exported = export_geojson(observations, path)
+            self.environment_log.append(
+                f"已保存测绘会话：{session_id}\n"
+                f"GeoJSON：{exported}\n"
+                f"地图要素：{len(observations)}（AP + BLE）"
+            )
+            self.statusBar().showMessage(f"GeoJSON 测绘导出完成 · {len(observations)} 个要素")
+        except Exception as exc:
+            self._error(f"GPS 关联或 GeoJSON 导出失败：{exc}")
 
     def _refresh_adapters(self):
         self._async(enumerate_windows_adapters, self._show_adapters)
