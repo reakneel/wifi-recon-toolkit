@@ -24,7 +24,7 @@ class HistoryUiTests(unittest.TestCase):
                 patch("wifi_recon.ui.main_window.HistoryStore", return_value=store),
             ):
                 window = MainWindow()
-            self.assertEqual(window.tabs.count(), 5)
+            self.assertEqual(window.tabs.count(), 6)
             window._show_scan(([
                 {
                     "ssid": "Open-Lab", "bssid": "aa:bb:cc:dd:ee:ff",
