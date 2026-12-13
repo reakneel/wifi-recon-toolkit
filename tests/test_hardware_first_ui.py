@@ -43,6 +43,30 @@ class HardwareFirstUiTests(unittest.TestCase):
         self.assertIn("0 个本轮 AP", window.statusBar().currentMessage())
         window.close()
 
+    def test_radio_ui_only_draws_rssi_meter_when_real_samples_exist(self):
+        with patch.object(MainWindow, "_refresh_adapters", lambda _self: None):
+            window = MainWindow()
+        base = {
+            "frame_count": 1, "ap_count": 1, "channel_distribution": [],
+            "networks": [], "protocol_summary": "ieee80211",
+            "interpretation": "RSSI only from Radiotap samples.",
+        }
+        window._show_capture_analysis({
+            **base, "signal_summary": {
+                "sample_count": 0, "average_dbm": None,
+                "minimum_dbm": None, "maximum_dbm": None,
+            },
+        })
+        self.assertIn("无可用 Radiotap RSSI 样本", window.pcap.toPlainText())
+        window._show_capture_analysis({
+            **base, "signal_summary": {
+                "sample_count": 2, "average_dbm": -55.0,
+                "minimum_dbm": -60, "maximum_dbm": -50,
+            },
+        })
+        self.assertIn("RSSI 相对刻度", window.pcap.toPlainText())
+        window.close()
+
     def test_ui_lists_live_adapter_data_without_static_model_claims(self):
         with patch.object(MainWindow, "_refresh_adapters", lambda _self: None):
             window = MainWindow()
