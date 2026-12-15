@@ -2,9 +2,9 @@ name: Windows CI
 
 on:
   push:
-    branches: [rebuild-hardware-first]
+    branches: [develop, main]
   pull_request:
-    branches: [main]
+    branches: [main, develop]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
