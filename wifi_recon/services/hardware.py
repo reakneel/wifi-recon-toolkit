@@ -1,110 +1,264 @@
-"""Interpret Windows WLAN diagnostics and the user's validated adapter profile."""
+"""Reliable Windows network-adapter inventory.
+
+Do not infer hardware from a hard-coded model name or localized table output.
+The inventory combines CIM, NetAdapter and PnP records using PnP instance IDs
+and interface GUIDs, retaining the original Windows names and identifiers.
+"""
 from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
+from typing import Any
 
-PROFILE_PATH = Path(__file__).resolve().parents[2] / "config" / "hardware_profile.json"
+from wifi_recon.core.commands import run_command
 
 
-def load_hardware_profile(path: Path | None = None) -> dict:
-    """Load locally maintained hardware facts; return safe defaults if absent/invalid."""
-    target = path or PROFILE_PATH
+POWERSHELL_INVENTORY = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+$netAdapters = @()
+if (Get-Command Get-NetAdapter -ErrorAction SilentlyContinue) {
+  $netAdapters = @(Get-NetAdapter -IncludeHidden | ForEach-Object {
+    [pscustomobject]@{
+      name = [string]$_.Name
+      description = [string]$_.InterfaceDescription
+      status = [string]$_.Status
+      mac = [string]$_.MacAddress
+      if_index = $_.ifIndex
+      interface_guid = [string]$_.InterfaceGuid
+      hardware_interface = $_.HardwareInterface
+      virtual = $_.Virtual
+      ndis_physical_medium = [string]$_.NdisPhysicalMedium
+      pnp_device_id = [string]$_.PnPDeviceID
+      driver_info = [string]$_.DriverInformation
+      source = 'Get-NetAdapter'
+    }
+  })
+}
+$cimAdapters = @(Get-CimInstance Win32_NetworkAdapter | ForEach-Object {
+  [pscustomobject]@{
+    name = [string]$_.NetConnectionID
+    description = [string]$_.Name
+    status_code = $_.NetConnectionStatus
+    mac = [string]$_.MACAddress
+    interface_guid = [string]$_.GUID
+    pnp_device_id = [string]$_.PNPDeviceID
+    physical_adapter = $_.PhysicalAdapter
+    net_enabled = $_.NetEnabled
+    service_name = [string]$_.ServiceName
+    manufacturer = [string]$_.Manufacturer
+    adapter_type = [string]$_.AdapterType
+    adapter_type_id = $_.AdapterTypeID
+    source = 'Win32_NetworkAdapter'
+  }
+})
+$pnpDevices = @()
+if (Get-Command Get-PnpDevice -ErrorAction SilentlyContinue) {
+  $pnpDevices = @(Get-PnpDevice -Class Net -PresentOnly:$false | ForEach-Object {
+    [pscustomobject]@{
+      status = [string]$_.Status
+      friendly_name = [string]$_.FriendlyName
+      instance_id = [string]$_.InstanceId
+      pnp_class = [string]$_.Class
+      source = 'Get-PnpDevice'
+    }
+  })
+}
+$driverRecords = @(Get-CimInstance Win32_PnPSignedDriver -Filter "DeviceClass='NET'" | ForEach-Object {
+  [pscustomobject]@{
+    device_id = [string]$_.DeviceID
+    driver_name = [string]$_.DeviceName
+    driver_version = [string]$_.DriverVersion
+    driver_provider = [string]$_.DriverProviderName
+    driver_date = [string]$_.DriverDate
+    driver_inf = [string]$_.InfName
+    source = 'Win32_PnPSignedDriver'
+  }
+})
+@{net_adapters=$netAdapters; cim_adapters=$cimAdapters; pnp_devices=$pnpDevices; pnp_drivers=$driverRecords} |
+  ConvertTo-Json -Depth 6 -Compress
+"""
+
+
+def _as_list(value: Any) -> list[dict]:
+    if isinstance(value, dict):
+        return [value]
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, dict)]
+    return []
+
+
+def _norm(value: Any) -> str:
+    return str(value or "").strip().casefold()
+
+
+def _guid(value: Any) -> str:
+    return str(value or "").strip().strip("{}").casefold()
+
+
+def _wireless_hint(row: dict) -> bool:
+    searchable = " ".join(str(row.get(key) or "") for key in (
+        "name", "description", "manufacturer", "service_name", "adapter_type",
+        "friendly_name", "driver_info", "pnp_device_id", "ndis_physical_medium",
+    )).casefold()
+    medium = _norm(row.get("ndis_physical_medium"))
     try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError):
-        return {}
+        adapter_type_id = int(row.get("adapter_type_id"))
+    except (TypeError, ValueError):
+        adapter_type_id = None
+    if medium in {"1", "9", "wireless lan", "native 802.11", "native802_11"} or adapter_type_id == 9:
+        return True
+    return bool(re.search(
+        r"wi[ -]?fi|wireless|wlan|802\.11|無線|ワイヤレス|ar9271|ax\s?200",
+        searchable,
+    ))
 
 
-def _extract_field(block: str, labels: tuple[str, ...]) -> str | None:
-    for line in block.splitlines():
-        for label in labels:
-            match = re.match(rf"^\s*{re.escape(label)}\s*:\s*(.*?)\s*$", line, re.I)
-            if match:
-                return match.group(1).strip()
-    return None
-
-
-def parse_adapter_inventory(text: str) -> list[dict]:
-    """Parse Get-NetAdapter Format-List or Format-Table output conservatively."""
-    rows: list[dict] = []
-    blocks = re.split(r"\n\s*\n", text.strip()) if text.strip() else []
-    for block in blocks:
-        name = _extract_field(block, ("Name",))
-        desc = _extract_field(block, ("InterfaceDescription", "描述"))
-        status = _extract_field(block, ("Status", "状态"))
-        mac = _extract_field(block, ("MacAddress", "物理地址"))
-        if name or desc:
-            rows.append({"name": name or "", "description": desc or "",
-                         "status": status or "Unknown", "mac": mac or ""})
-    if not rows:
-        for line in text.splitlines():
-            if "InterfaceDescription" in line or set(line.strip()) <= {"-", " "}:
-                continue
-            parts = re.split(r"\s{2,}", line.strip())
-            if len(parts) >= 3 and parts[0].lower() != "name":
-                rows.append({"name": parts[0], "description": parts[1],
-                             "status": parts[2], "mac": parts[3] if len(parts) > 3 else ""})
-            elif len(parts) == 2 and parts[0].lower() != "name":
-                status_match = re.search(r"\s+(Up|Down|Disconnected|Not Present|Disabled|已连接|已断开连接|已断开|已禁用)\s*$", parts[1], re.I)
-                if status_match:
-                    rows.append({"name": parts[0], "description": parts[1][:status_match.start()].strip(),
-                                 "status": status_match.group(1), "mac": ""})
-    return rows
-
-
-def assess_wireless_hardware(adapter_text: str, capabilities_text: str,
-                             profile: dict | None = None) -> dict:
-    profile = profile if profile is not None else load_hardware_profile()
-    adapters = parse_adapter_inventory(adapter_text)
-    ax200 = next((a for a in adapters if "AX200" in a["description"].upper()), None)
-    ar9271 = next((a for a in adapters if "AR9271" in a["description"].upper()), None)
-    monitor = _extract_field(capabilities_text, ("Network monitor mode", "网络监视模式"))
-    monitor_supported = None
-    if monitor:
-        normalized = monitor.strip().lower()
-        if normalized in {"supported", "支持", "yes", "true"}:
-            monitor_supported = True
-        elif normalized in {"not supported", "不支持", "no", "false"}:
-            monitor_supported = False
-
-    ar_status = (ar9271 or {}).get("status", "未启用 / 当前未枚举")
-    status_norm = ar_status.strip().lower()
-    disabled_tokens = {"disabled", "已禁用"}
-    absent_tokens = {"not present", "未枚举到设备"}
-    present_tokens = {"up", "disconnected", "down", "已连接", "已断开连接", "已断开"}
-    ar_present = bool(ar9271 and status_norm in present_tokens)
-    ar_disabled_or_absent = not ar_present
-
-    confirmed = bool(profile.get("ar9271", {}).get("monitor_mode_confirmed", False))
-    confirmation_note = profile.get("ar9271", {}).get("confirmation_note", "")
-    ar_monitor_text = "用户已验证支持（等待启用后验证 Windows/Npcap 实时捕获链路）" if confirmed else "待验证"
-
-    findings = []
-    if ax200:
-        findings.append({"device": ax200["description"], "status": ax200["status"],
-                         "monitor_mode": "不支持" if monitor_supported is False else
-                         ("支持（待实测）" if monitor_supported is True else "未知"),
-                         "role": "当前连接网卡；用于 Windows 原生扫描，不作为 Monitor Mode 抓包设备" if monitor_supported is False else "能力待验证"})
-    findings.append({"device": "Qualcomm Atheros AR9271", "status": ar_status,
-                     "monitor_mode": ar_monitor_text,
-                     "role": ("已按用户确认支持 Monitor Mode；当前未启用，暂不参与扫描/抓包" if confirmed and ar_disabled_or_absent
-                              else "已启用，准备验证驱动与 Npcap 捕获链路" if confirmed
-                              else "当前未启用/未枚举；用户启用后继续验证")})
-
-    if ar_disabled_or_absent and confirmed:
-        next_step = "AR9271 的 Monitor Mode 能力已按用户实测记录；当前设备未启用，因此 Not Present 不代表不支持。启用 AR9271 后刷新诊断，继续检查 Npcap raw 802.11 捕获和实际被动帧接收。"
-    elif ar_present and confirmed:
-        next_step = "AR9271 已启用且 Monitor Mode 能力已确认；下一步验证 Npcap 驱动、接口 monitor 配置和实际被动捕获。"
-    elif ar_disabled_or_absent:
-        next_step = "AR9271 当前未启用/未枚举；启用设备后刷新诊断，再确认 Windows 驱动与 Npcap 的实时捕获链路。"
+def parse_windows_adapter_inventory(payload: str | dict) -> list[dict]:
+    """Merge Get-NetAdapter, Win32_NetworkAdapter and PnP records."""
+    if isinstance(payload, str):
+        try:
+            data = json.loads(payload)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Windows 网卡枚举返回的 JSON 无法解析：{exc}") from exc
     else:
-        next_step = "检查 AR9271 的 Windows 驱动能力、Npcap raw 802.11 选项和实际被动捕获结果。"
+        data = payload
+    if not isinstance(data, dict):
+        raise ValueError("Windows 网卡枚举结果格式无效。")
 
-    return {"adapters": adapters, "monitor_mode_supported": monitor_supported,
-            "ar9271_present": ar_present, "ar9271_monitor_mode_confirmed": confirmed,
-            "ar9271_confirmation_note": confirmation_note,
-            "ar9271_state": "disabled_or_not_enumerated" if ar_disabled_or_absent else "present",
-            "findings": findings, "next_step": next_step}
+    records: list[dict] = []
+    by_pnp: dict[str, dict] = {}
+    by_guid: dict[str, dict] = {}
+
+    for source in _as_list(data.get("cim_adapters")):
+        row = dict(source)
+        pnp_id = _norm(row.get("pnp_device_id"))
+        guid = _guid(row.get("interface_guid"))
+        row["sources"] = [row.get("source", "Win32_NetworkAdapter")]
+        row["name"] = str(row.get("name") or "").strip()
+        row["description"] = str(row.get("description") or "").strip()
+        row["interface_guid"] = guid
+        row["pnp_device_id"] = str(row.get("pnp_device_id") or "").strip()
+        records.append(row)
+        if pnp_id:
+            by_pnp[pnp_id] = row
+        if guid:
+            by_guid[guid] = row
+
+    for source in _as_list(data.get("net_adapters")):
+        pnp_id = _norm(source.get("pnp_device_id"))
+        guid = _guid(source.get("interface_guid"))
+        target = by_pnp.get(pnp_id) if pnp_id else None
+        target = target or (by_guid.get(guid) if guid else None)
+        if target is None:
+            target = dict(source)
+            target["sources"] = []
+            target["name"] = str(target.get("name") or "").strip()
+            target["description"] = str(target.get("description") or "").strip()
+            target["interface_guid"] = guid
+            target["pnp_device_id"] = str(target.get("pnp_device_id") or "").strip()
+            records.append(target)
+            if pnp_id:
+                by_pnp[pnp_id] = target
+            if guid:
+                by_guid[guid] = target
+        for key, value in source.items():
+            if value not in (None, "") and (target.get(key) in (None, "", False) or key in {
+                "name", "status", "mac", "if_index", "interface_guid",
+                "hardware_interface", "virtual", "driver_info",
+            }):
+                target[key] = value
+        if pnp_id:
+            by_pnp[pnp_id] = target
+        if guid:
+            by_guid[guid] = target
+        target.setdefault("sources", []).append(source.get("source", "Get-NetAdapter"))
+
+    for source in _as_list(data.get("pnp_devices")):
+        pnp_id = _norm(source.get("instance_id"))
+        target = by_pnp.get(pnp_id) if pnp_id else None
+        if target is None:
+            # Preserve unmatched PnP devices: this is how disabled/not-present
+            # adapters remain visible even when NDIS has no active interface.
+            target = {
+                "name": "", "description": str(source.get("friendly_name") or ""),
+                "status": str(source.get("status") or "Unknown"),
+                "pnp_device_id": str(source.get("instance_id") or ""),
+                "interface_guid": "", "sources": [],
+            }
+            records.append(target)
+            if pnp_id:
+                by_pnp[pnp_id] = target
+        target["pnp_status"] = str(source.get("status") or "")
+        target["pnp_friendly_name"] = str(source.get("friendly_name") or "")
+        target["pnp_class"] = str(source.get("pnp_class") or "Net")
+        target.setdefault("sources", []).append("Get-PnpDevice")
+
+    for source in _as_list(data.get("pnp_drivers")):
+        pnp_id = _norm(source.get("device_id"))
+        target = by_pnp.get(pnp_id) if pnp_id else None
+        if target is not None:
+            for key in ("driver_name", "driver_version", "driver_provider", "driver_date", "driver_inf"):
+                value = source.get(key)
+                if value not in (None, ""):
+                    target[key] = value
+            target.setdefault("sources", []).append("Win32_PnPSignedDriver")
+
+    status_map = {
+        0: "Disconnected", 1: "Connecting", 2: "Connected", 3: "Disconnecting",
+        4: "Hardware not present", 5: "Hardware disabled", 6: "Hardware malfunction",
+        7: "Media disconnected", 8: "Authenticating", 9: "Authentication succeeded",
+        10: "Authentication failed", 11: "Invalid address", 12: "Credentials required",
+    }
+    for row in records:
+        if not row.get("status") or row["status"] == "Unknown":
+            code = row.get("status_code")
+            if code is not None:
+                row["status"] = status_map.get(int(code), f"Unknown ({code})")
+            elif row.get("net_enabled") is False:
+                row["status"] = "Disabled"
+            elif row.get("pnp_status"):
+                row["status"] = row["pnp_status"]
+        row["interface_guid"] = _guid(row.get("interface_guid"))
+        row["is_wireless"] = _wireless_hint(row)
+        physical_flags = [
+            bool(row[key]) for key in ("hardware_interface", "physical_adapter")
+            if row.get(key) is not None
+        ]
+        row["is_physical"] = (
+            physical_flags[0] if physical_flags and all(value == physical_flags[0] for value in physical_flags)
+            else None
+        )
+        row["is_virtual"] = bool(row["virtual"]) if row.get("virtual") is not None else None
+        row["display_name"] = row.get("name") or row.get("description") or row.get("pnp_friendly_name") or "Unknown network device"
+        row["sources"] = sorted(set(row.get("sources", [])))
+    def status_priority(item: dict) -> int:
+        status = str(item.get("status") or item.get("pnp_status") or "").casefold()
+        if status in {"up", "connected", "已连接"}:
+            return 0
+        if status in {"disconnected", "media disconnected", "已断开连接", "已断开"}:
+            return 1
+        if "disabled" in status or "禁用" in status:
+            return 2
+        if "not present" in status or "not present" in status:
+            return 3
+        return 4
+
+    return sorted(records, key=lambda item: (
+        not item["is_wireless"], not item["is_physical"], status_priority(item),
+        str(item.get("display_name", "")).casefold(),
+    ))
+
+
+def enumerate_windows_adapters() -> list[dict]:
+    """Enumerate physical, virtual, disabled and present Windows network devices."""
+    result = run_command([
+        "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+        "-ExecutionPolicy", "Bypass", "-Command", POWERSHELL_INVENTORY,
+    ], timeout=45)
+    if result.returncode != 0:
+        detail = result.stderr or result.stdout or "PowerShell 网卡枚举失败。"
+        raise RuntimeError(f"无法读取 Windows 真实网卡清单：{detail}")
+    if not result.stdout.strip():
+        raise RuntimeError("Windows 网卡枚举没有返回数据；请检查 PowerShell/CIM 服务。")
+    return parse_windows_adapter_inventory(result.stdout)

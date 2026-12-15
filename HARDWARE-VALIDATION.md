@@ -1,35 +1,132 @@
-# Hardware validation record — 2026-12-09 (updated)
+# Hardware acceptance — hardware-first rebuild 0.2–0.6
 
-## User-confirmed hardware facts
+## Target environment
 
-- Earlier diagnostics showed **Intel(R) Wi-Fi 6 AX200 160MHz** as the managed WLAN interface (SSID `CMCC-307`, channel 6, 802.11n, WPA2-Personal / CCMP). The user has since disabled AX200 for this capture test.
-- The AX200's `netsh wlan show wirelesscapabilities` output reports `网络监视模式: 不支持`. This applies to the active AX200 WLAN driver and must not be generalized to the AR9271.
-- The user has now confirmed that **Qualcomm Atheros AR9271 is enabled and Intel AX200 is disabled** for the dedicated passive-capture test. The latest Windows diagnostic output has not yet been collected in this turn.
-- The user has independently tested the AR9271 and confirmed that it supports Monitor Mode. This is recorded as a user-verified hardware fact in `config/hardware_profile.json`.
-- The previous `Not Present` state described the earlier disabled configuration; it is no longer the expected state after the user enabled AR9271. The new diagnostic run must confirm the adapter is present.
+- Windows 10 x64.
+- USB Wi-Fi adapter: Qualcomm Atheros AR9271, 2.4 GHz.
+- Built-in Wi-Fi adapter: Intel Wi-Fi 6 AX200 160MHz.
+- User-reported arrangement: AR9271 enabled for Monitor Mode; AX200 disabled.
+- User has independently verified AR9271 Monitor Mode capability. This does **not** prove that the application's Npcap/TShark chain works.
+- Python is installed.
 
-## Current device roles
+All results below are **pending target-machine validation**. GitHub Actions passing is not hardware acceptance.
 
-| Adapter | Current state | Intended role |
-|---|---|---|
-| Intel AX200 | Disabled (user-reported) | Kept out of the capture path during this test |
-| Qualcomm Atheros AR9271 | Enabled (user-reported; pending diagnostic confirmation) | Dedicated Monitor Mode adapter; user-confirmed support; validate Windows/Npcap raw 802.11 capture |
+## 0.2 — actual Windows adapter inventory and nearby AP discovery
 
-## Validation after AR9271 enablement
+### A. Verify real Windows device identity
 
-1. AR9271 is now enabled per the user; run `scripts\doctor.bat` and confirm that the AR9271 interface is enumerated and its driver is loaded.
-2. Confirm the Npcap installation includes **Support raw 802.11 traffic (and monitor mode)**.
-4. Enumerate capture interfaces and identify the AR9271 interface explicitly; do not select the AX200 by default.
-5. Validate passive capture on an authorized test network. Confirm that the capture contains 802.11 management frames (for example beacon/probe response) rather than only Ethernet-decapsulated traffic.
-6. Record driver version, Npcap version, selected interface, channel, and capture result in the next hardware validation report.
+Run “刷新真实网卡” and compare the UI with:
 
-## Implementation rule
+```powershell
+Get-NetAdapter -IncludeHidden |
+  Format-List Name,InterfaceDescription,Status,MacAddress,ifIndex,InterfaceGuid,HardwareInterface,Virtual,NdisPhysicalMedium,PnPDeviceID
 
-The app treats AR9271 Monitor Mode support as user-confirmed, while keeping **adapter enabled state**, **Npcap availability**, and **successful live raw 802.11 capture** as separate runtime checks. A known capability is not the same as a currently active capture session.
+Get-CimInstance Win32_NetworkAdapter |
+  Format-List NetConnectionID,Name,NetConnectionStatus,MACAddress,GUID,PNPDeviceID,PhysicalAdapter,NetEnabled,AdapterTypeID,AdapterType
 
+Get-PnpDevice -Class Net -PresentOnly:$false |
+  Format-List Status,FriendlyName,InstanceId
 
-## 0.4 AR9271 live passive-capture validation
+Get-CimInstance Win32_PnPSignedDriver -Filter "DeviceClass='NET'" |
+  Format-List DeviceName,DriverVersion,DriverProviderName,DriverDate,InfName,DeviceID
+```
 
-The user has now enabled AR9271 and disabled AX200. Follow the validation steps above, then use the app's **数据包分析** tab to enumerate interfaces, explicitly select the AR9271 interface, and capture for 30–60 seconds. Inspect the saved PCAPNG for Beacon / Probe Response frames, channel, and radiotap signal fields. If capture fails, preserve the exact TShark error, `tshark -D` output, `Get-NetAdapter` output, PnP device status, and Npcap/driver versions.
+Pass criteria:
+- AR9271's actual Windows connection name, InterfaceDescription, status, MAC, GUID and PnP Instance ID are shown when Windows exposes them.
+- Driver provider/version is displayed from signed PnP driver metadata.
+- Disabled AX200 remains visible as disabled if Windows exposes it; it is never selected as a scan target while disabled.
+- Unknown physical/virtual status is displayed as unknown, not guessed.
+- No adapter name, GUID or MAC is hard-coded.
 
-The capture implementation is receive-only and does not change channels or transmit frames. A zero-frame capture is inconclusive, not proof that the adapter lacks Monitor Mode.
+### B. AX200 managed WLAN scan
+
+Temporarily enable AX200 for this test while keeping AR9271 dedicated to Monitor Mode.
+
+- Confirm WLAN AutoConfig is running.
+- Confirm AX200 appears in `netsh wlan show interfaces`.
+- Confirm the interface GUID exactly matches the Windows adapter GUID.
+- Start a scan and verify the app calls Native WLAN API `WlanScan`.
+- Confirm it waits for that interface's ACM scan-complete notification before calling `WlanGetNetworkBssList`.
+- Compare SSID/BSSID/channel/RSSI/link quality against a known nearby AP and another trusted Wi-Fi analyzer.
+- Run a second scan and confirm the persistent history increments only for BSSIDs observed in that scan.
+
+A scan timeout or driver failure must be shown as a failure. The application must never return a pre-scan cache as a new scan result.
+
+### C. AR9271 Npcap passive scan
+
+- Install Npcap with **Support raw 802.11 traffic (and monitor mode) for wireless adapters** enabled.
+- Confirm registry value `HKLM\SYSTEM\CurrentControlSet\Services\npcap\Parameters\Dot11Support=1`.
+- Confirm Windows service `npcap` is RUNNING.
+- Confirm `tshark -v` reports an **Npcap version**, not WinPcap.
+- Run the app elevated as Administrator.
+- Confirm WlanHelper reports Monitor Mode support for the selected AR9271 GUID.
+- Confirm TShark's NPF GUID exactly matches that Windows Interface GUID.
+- Run the 2.4 GHz passive channel sweep. Channels 1–14 are attempted; a channel rejected by the driver/regulatory domain is recorded as skipped, not treated as scanned.
+- Compare observed SSID/BSSID/channel with a known nearby AP.
+
+Pass criteria:
+- At least one known nearby AP is discovered when its Beacon/Probe Response frames are observable during the scan window.
+- BSSID and channel match independent observation.
+- RSSI is displayed only when Radiotap provides a valid signal sample.
+- Zero frames is an inconclusive/failed capture result, never a successful scan.
+- No deauthentication, injection, jamming, credential capture or password cracking.
+
+## 0.3 — Npcap/TShark capture validation
+
+- Run “检查 Npcap / Monitor Mode”.
+- Confirm Dot11Support, Npcap service, TShark Npcap runtime, Administrator status and NPF interface enumeration.
+- Capture an authorized test network for 30–60 seconds.
+- Verify PCAPNG exists and is non-empty.
+- Open the capture in Wireshark and verify Beacon/Probe Response frames and Radiotap metadata.
+- If TShark exits successfully but no management frames are present, record the result as inconclusive.
+
+## 0.4 — protocol and radio analysis
+
+- Import the captured PCAP/PCAPNG.
+- Compare parsed Beacon/Probe Response count and BSSID list against Wireshark.
+- Confirm channel distribution uses observed AP/frame counts, not a fabricated airtime/utilization percentage.
+- Confirm RSSI average/minimum/maximum only appears when Radiotap samples exist.
+- Confirm RSN/WPA/privacy information is extracted from actual IEs where available; missing security metadata remains unknown.
+
+## 0.5 — local history and security audit
+
+- Complete at least two scans of the same known AP.
+- Confirm SQLite database exists at `%LOCALAPPDATA%\WiFiReconToolkit\history.sqlite3`.
+- Confirm BSSID identity, first_seen, last_seen and scan_count persist after closing and reopening the app.
+- Confirm one scan with duplicate observations increments scan_count only once per BSSID.
+- Confirm open/WEP/legacy privacy/TKIP/WPA/WPA2/WPA3 findings reflect decoded fields.
+- Confirm unknown authentication/encryption is not silently labelled open.
+- Confirm no passwords, PSKs or credentials are stored.
+- Confirm database operations release file handles and the database can be moved/removed after the app closes.
+
+## 0.6 — passive BLE, GPS and GeoJSON survey
+
+- Install Bleak from `requirements.txt`.
+- Run “扫描附近 BLE（被动广播）”; verify nearby advertisement address, local name, RSSI and advertised service UUIDs.
+- Confirm scan mode is passive and the app does not connect, pair or read GATT characteristics.
+- Import a user-provided NMEA log containing checksummed RMC sentences.
+- Confirm active fixes, UTC timestamps, hemisphere and decimal coordinates parse correctly.
+- Confirm invalid checksums and void (V) fixes are rejected.
+- Complete Wi-Fi and/or BLE observations at a known location.
+- Explicitly confirm the GPS association dialog and verify the selected fix time corresponds to the observation window.
+- Export GeoJSON and open it in QGIS or another local GeoJSON viewer.
+- Verify coordinate order is longitude, latitude and AP/BLE properties match the selected observations.
+- Review SSIDs, BSSIDs, BLE addresses and precise location before sharing the export.
+
+## Evidence record
+
+| Evidence | Status |
+|---|---|
+| Real AR9271 Windows name / description / GUID / PnP ID | Pending |
+| Signed AR9271 driver provider/version | Pending |
+| AX200 Native WLAN scan returns known nearby BSSID | Pending |
+| AR9271 Npcap GUID match and Dot11Support=1 | Pending |
+| AR9271 passive Beacon/Probe Response capture | Pending |
+| PCAPNG Wireshark comparison | Pending |
+| 0.4 channel/RSSI analysis comparison | Pending |
+| 0.5 persistence and audit findings | Pending |
+| BLE passive advertisement scan | Pending |
+| NMEA RMC import and checksum rejection | Pending |
+| GeoJSON opened and coordinate order verified | Pending |
+
+**No target-hardware acceptance is claimed until the evidence above is collected from the user's Windows 10 machine.**
