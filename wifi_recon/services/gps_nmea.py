@@ -1,7 +1,8 @@
 """Strict NMEA RMC parser for user-imported GPS logs (no OS location access)."""
 from __future__ import annotations
 
-from datetime import date, datetime, time, timezone
+from datetime import datetime, time, timezone
+import math
 from pathlib import Path
 
 
@@ -26,17 +27,21 @@ def _coordinate(value: str, hemisphere: str, degree_digits: int, maximum: float)
     if not value or len(value) <= degree_digits:
         raise ValueError("NMEA 坐标字段缺失。")
     degrees = int(value[:degree_digits])
-    minutes = float(value[degree_digits:])
-    if not 0 <= minutes < 60:
+    try:
+        minutes = float(value[degree_digits:])
+    except ValueError as exc:
+        raise ValueError("NMEA 坐标分钟字段无效。") from exc
+    if not math.isfinite(minutes) or not 0 <= minutes < 60:
         raise ValueError("NMEA 坐标分钟字段超出范围。")
-    coordinate = degrees + minutes / 60.0
-    if coordinate > maximum:
-        raise ValueError("NMEA 坐标超出地理范围。")
     hemisphere = hemisphere.upper()
+    allowed = {"N", "S"} if degree_digits == 2 else {"E", "W"}
+    if hemisphere not in allowed:
+        raise ValueError("NMEA 半球标记与坐标轴不匹配。")
+    if degrees > maximum or (degrees == maximum and minutes != 0):
+        raise ValueError("NMEA 坐标超出地理范围。")
+    coordinate = degrees + minutes / 60.0
     if hemisphere in {"S", "W"}:
         coordinate = -coordinate
-    elif hemisphere not in {"N", "E"}:
-        raise ValueError("NMEA 半球标记无效。")
     return coordinate
 
 
@@ -72,6 +77,10 @@ def parse_nmea_line(line: str) -> dict | None:
     observed = datetime.combine(fix_date, fix_time, tzinfo=timezone.utc)
     speed = float(fields[7]) if fields[7] else None
     course = float(fields[8]) if fields[8] else None
+    if speed is not None and (not math.isfinite(speed) or speed < 0):
+        raise ValueError("RMC 地面速度字段无效。")
+    if course is not None and (not math.isfinite(course) or not 0 <= course <= 360):
+        raise ValueError("RMC 航向字段超出 0–360 度范围。")
     return {
         "latitude": latitude,
         "longitude": longitude,
