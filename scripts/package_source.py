@@ -11,6 +11,8 @@ INCLUDE = [
     "HARDWARE-VALIDATION.md",
     "CLAUDE-REVIEW-CHECKLIST.md",
     "LOCAL-ACCEPTANCE-0.6.md",
+    "VERSION-CONTROL.md",
+    "requirements-build.txt",
     "pyproject.toml",
     "requirements.txt",
     ".gitignore",
@@ -18,6 +20,7 @@ INCLUDE = [
     "wifi_recon",
     "tests",
     "scripts",
+    "installer",
 ]
 EXCLUDED_PARTS = {
     ".git", ".venv", "venv", "__pycache__", ".pytest_cache",
