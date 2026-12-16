@@ -32,6 +32,14 @@ class GeoJsonExportTests(unittest.TestCase):
             data = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(data["features"][0]["properties"]["name"], "近くのセンサー")
 
+    def test_non_finite_coordinates_are_rejected(self):
+        for latitude, longitude in ((float("nan"), 139.7), (35.6, float("inf"))):
+            with self.subTest(latitude=latitude, longitude=longitude):
+                with self.assertRaisesRegex(ValueError, "坐标"):
+                    build_geojson([{
+                        "latitude": latitude, "longitude": longitude, "properties": {},
+                    }])
+
     def test_invalid_coordinates_and_missing_properties_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "坐标"):
             build_geojson([{

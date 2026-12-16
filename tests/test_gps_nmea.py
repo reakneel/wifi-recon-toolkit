@@ -33,6 +33,22 @@ class NmeaGpsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "不是有效定位"):
             parse_nmea_line(sentence("GPRMC,123519,V,4807.038,N,01131.000,E,0.0,0.0,230394,,,A"))
 
+    def test_rejects_wrong_hemisphere_and_out_of_range_pole_coordinates(self):
+        with self.assertRaisesRegex(ValueError, "半球标记"):
+            parse_nmea_line(sentence("GPRMC,123519,A,4807.038,W,01131.000,E,0,0,230394,,,A"))
+        with self.assertRaisesRegex(ValueError, "地理范围"):
+            parse_nmea_line(sentence("GPRMC,123519,A,9000.001,N,01131.000,E,0,0,230394,,,A"))
+        with self.assertRaisesRegex(ValueError, "地理范围"):
+            parse_nmea_line(sentence("GPRMC,123519,A,4807.038,N,18000.001,E,0,0,230394,,,A"))
+
+    def test_rejects_non_finite_coordinate_speed_and_course_values(self):
+        with self.assertRaisesRegex(ValueError, "分钟字段"):
+            parse_nmea_line(sentence("GPRMC,123519,A,48nan,N,01131.000,E,0,0,230394,,,A"))
+        with self.assertRaisesRegex(ValueError, "速度字段"):
+            parse_nmea_line(sentence("GPRMC,123519,A,4807.038,N,01131.000,E,nan,0,230394,,,A"))
+        with self.assertRaisesRegex(ValueError, "航向字段"):
+            parse_nmea_line(sentence("GPRMC,123519,A,4807.038,N,01131.000,E,0,361,230394,,,A"))
+
     def test_text_import_keeps_valid_fixes_and_reports_rejected_lines(self):
         valid = sentence("GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,,,A")
         invalid = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,,,A*00"

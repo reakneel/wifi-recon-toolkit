@@ -74,6 +74,29 @@ class HistoryStoreTests(unittest.TestCase):
         self.assertEqual(observation["observed_at"], "2026-12-14T00:00:05.000+00:00")
         self.assertEqual(observation["scan_freshness"], "current-scan")
 
+    def test_out_of_order_scan_does_not_overwrite_newer_ap_state(self):
+        self.store.record_scan([{
+            "ssid": "Current AP", "bssid": "00:11:22:33:44:66",
+            "signal_dbm": -42, "channel_num": 11, "band": "2.4 GHz",
+            "authentication": "WPA3-Personal", "encryption": "CCMP",
+            "observed_at": "2026-12-15T12:00:00+00:00",
+        }], source="newer-scan")
+        self.store.record_scan([{
+            "ssid": "<隐藏 SSID>", "bssid": "00:11:22:33:44:66",
+            "signal_dbm": -78, "channel_num": 1, "band": "2.4 GHz",
+            "authentication": "Unknown", "encryption": "Unknown",
+            "observed_at": "2026-12-15T11:00:00+00:00",
+        }], source="delayed-old-scan")
+
+        row = self.store.list_access_points()[0]
+        self.assertEqual(row["ssid"], "Current AP")
+        self.assertEqual(row["scan_count"], 2)
+        self.assertEqual(row["last_seen"], "2026-12-15T12:00:00.000+00:00")
+        self.assertEqual(row["last_signal_dbm"], -42)
+        self.assertEqual(row["last_channel_num"], 11)
+        self.assertEqual(row["authentication"], "WPA3-Personal")
+        self.assertEqual(row["encryption"], "CCMP")
+
     def test_percentage_signal_is_not_persisted_as_dbm(self):
         self.store.record_scan([{
             "ssid": "Percent Signal", "bssid": "00:11:22:33:44:09",
@@ -97,6 +120,18 @@ class HistoryStoreTests(unittest.TestCase):
         self.assertEqual(levels["WEP"], "CRITICAL")
         self.assertEqual(levels["Legacy"], "MEDIUM")
         self.assertNotIn("Unknown", levels)
+
+    def test_malformed_bssid_values_are_not_normalized_into_fake_assets(self):
+        session = self.store.record_scan([
+            {"ssid": "Malformed", "bssid": "not-a-bssid-aa:bb:cc:dd:ee:ff"},
+            {"ssid": "Extra bytes", "bssid": "aa:bb:cc:dd:ee:ff:11"},
+            {"ssid": "Valid compact", "bssid": "001122334455"},
+        ])
+        rows = self.store.list_access_points()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["bssid"], "00:11:22:33:44:55")
+        self.assertEqual(self.store.list_sessions()[0]["id"], session)
+        self.assertEqual(self.store.list_sessions()[0]["ap_count"], 1)
 
     def test_empty_scan_is_recorded_but_bssidless_rows_do_not_create_fake_assets(self):
         session = self.store.record_scan([
@@ -191,6 +226,14 @@ class HistoryStoreTests(unittest.TestCase):
         self.assertEqual(session["adapter_name"], "AX200")
         self.assertEqual(session["interface_guid"], "guid-ax200")
         self.assertEqual(migrated.list_access_points()[0]["last_link_quality_pct"], 75)
+
+    def test_non_finite_gps_coordinates_are_rejected(self):
+        for latitude, longitude in ((float("nan"), 139.7), (35.6, float("inf"))):
+            with self.subTest(latitude=latitude, longitude=longitude):
+                with self.assertRaisesRegex(ValueError, "坐标"):
+                    self.store.record_geolocated_scan(
+                        [], {"latitude": latitude, "longitude": longitude}
+                    )
 
     def test_database_file_can_be_removed_after_operations(self):
         self.store.record_scan([])

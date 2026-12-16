@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sqlite3
@@ -25,8 +26,13 @@ def _timestamp() -> str:
 
 
 def _normal_bssid(value: str | None) -> str:
-    parts = re.findall(r"[0-9a-fA-F]{2}", str(value or ""))
-    return ":".join(part.lower() for part in parts) if len(parts) == 6 else ""
+    text = str(value or "").strip()
+    if re.fullmatch(r"(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}", text):
+        return text.replace("-", ":").lower()
+    if re.fullmatch(r"[0-9a-fA-F]{12}", text):
+        compact = text.lower()
+        return ":".join(compact[index:index + 2] for index in range(0, 12, 2))
+    return ""
 
 
 def _normalize_observed_at(value, fallback: str) -> str:
@@ -243,16 +249,27 @@ class HistoryStore:
                         encryption, last_session_id)
                        VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT(bssid) DO UPDATE SET
-                         ssid=excluded.ssid,
+                         ssid=CASE
+                           WHEN excluded.ssid <> ''
+                             AND excluded.ssid NOT IN ('<隐藏 SSID>', '(隐藏 SSID)')
+                           THEN excluded.ssid ELSE access_points.ssid END,
+                         first_seen=MIN(access_points.first_seen, excluded.first_seen),
                          last_seen=MAX(access_points.last_seen, excluded.last_seen),
                          scan_count=access_points.scan_count + 1,
-                         last_signal_dbm=excluded.last_signal_dbm,
-                         last_link_quality_pct=excluded.last_link_quality_pct,
-                         last_channel_num=excluded.last_channel_num,
-                         band=excluded.band,
-                         authentication=excluded.authentication,
-                         encryption=excluded.encryption,
-                         last_session_id=excluded.last_session_id""",
+                         last_signal_dbm=CASE WHEN excluded.last_seen >= access_points.last_seen
+                           THEN excluded.last_signal_dbm ELSE access_points.last_signal_dbm END,
+                         last_link_quality_pct=CASE WHEN excluded.last_seen >= access_points.last_seen
+                           THEN excluded.last_link_quality_pct ELSE access_points.last_link_quality_pct END,
+                         last_channel_num=CASE WHEN excluded.last_seen >= access_points.last_seen
+                           THEN excluded.last_channel_num ELSE access_points.last_channel_num END,
+                         band=CASE WHEN excluded.last_seen >= access_points.last_seen
+                           THEN excluded.band ELSE access_points.band END,
+                         authentication=CASE WHEN excluded.last_seen >= access_points.last_seen
+                           THEN excluded.authentication ELSE access_points.authentication END,
+                         encryption=CASE WHEN excluded.last_seen >= access_points.last_seen
+                           THEN excluded.encryption ELSE access_points.encryption END,
+                         last_session_id=CASE WHEN excluded.last_seen >= access_points.last_seen
+                           THEN excluded.last_session_id ELSE access_points.last_session_id END""",
                     (bssid, ssid, row.get("_first_observed_at", observed_at), observed_at, signal_dbm, link_quality,
                      channel, band, authentication, encryption, session_id),
                 )
@@ -335,7 +352,7 @@ class HistoryStore:
     ) -> str:
         latitude = float(gps_fix["latitude"])
         longitude = float(gps_fix["longitude"])
-        if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+        if not math.isfinite(latitude) or not math.isfinite(longitude) or not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
             raise ValueError("GPS 坐标超出有效范围。")
         if session_id is None:
             session_id = self.record_scan(rows, source="gps-associated")
