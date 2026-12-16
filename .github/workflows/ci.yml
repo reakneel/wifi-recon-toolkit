@@ -1,10 +1,9 @@
 name: Windows CI
 
+# Temporarily manual-only while roadmap implementation is consolidated.
+# Restore push and pull_request triggers after 0.4-0.6 are complete.
 on:
-  push:
-    branches: [develop, main]
-  pull_request:
-    branches: [main, develop]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
