@@ -76,7 +76,7 @@ class CaptureInterfaceTests(unittest.TestCase):
         self, run, _admin, _preflight, _helper, _tshark, analyze
     ):
         def command(args, timeout=None):
-            if args[0] == "WlanHelper":
+            if args[0] == "WlanHelper.exe":
                 if args[2] == "modes":
                     return CommandResult(args, 0, "managed, monitor", "")
                 if args[2:4] == ["mode", "monitor"]:
