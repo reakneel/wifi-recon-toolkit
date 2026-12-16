@@ -63,7 +63,7 @@ class CaptureInterfaceTests(unittest.TestCase):
             self.assertEqual(run.call_count, 6)
             analyze.assert_called_once()
             analyzed_path = Path(analyze.call_args.args[0])
-            self.assertEqual(analyzed_path.parent, output.parent)
+            self.assertEqual(analyzed_path.parent.resolve(), output.parent.resolve())
             self.assertNotEqual(analyzed_path, output.resolve())
 
     @patch("wifi_recon.services.radio_analysis.analyze_80211_capture", side_effect=RuntimeError("invalid capture"))
