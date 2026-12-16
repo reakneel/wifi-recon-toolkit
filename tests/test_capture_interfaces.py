@@ -92,7 +92,7 @@ class CaptureInterfaceTests(unittest.TestCase):
                 capture_passive_80211(interface, str(output), 5, 6)
             self.assertEqual(output.read_bytes(), original)
             analyze.assert_called_once()
-            self.assertTrue(Path(analyze.call_args.args[0]).exists())
+            self.assertFalse(Path(analyze.call_args.args[0]).exists())
 
     @patch("wifi_recon.services.radio_analysis.analyze_80211_capture")
     @patch("wifi_recon.services.pcap_review._tshark_path", return_value="tshark.exe")
