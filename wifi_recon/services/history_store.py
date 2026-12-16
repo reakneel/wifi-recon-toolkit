@@ -243,16 +243,27 @@ class HistoryStore:
                         encryption, last_session_id)
                        VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT(bssid) DO UPDATE SET
-                         ssid=excluded.ssid,
+                         ssid=CASE
+                           WHEN excluded.ssid <> ''
+                             AND excluded.ssid NOT IN ('<隐藏 SSID>', '(隐藏 SSID)')
+                           THEN excluded.ssid ELSE access_points.ssid END,
+                         first_seen=MIN(access_points.first_seen, excluded.first_seen),
                          last_seen=MAX(access_points.last_seen, excluded.last_seen),
                          scan_count=access_points.scan_count + 1,
-                         last_signal_dbm=excluded.last_signal_dbm,
-                         last_link_quality_pct=excluded.last_link_quality_pct,
-                         last_channel_num=excluded.last_channel_num,
-                         band=excluded.band,
-                         authentication=excluded.authentication,
-                         encryption=excluded.encryption,
-                         last_session_id=excluded.last_session_id""",
+                         last_signal_dbm=CASE WHEN excluded.last_seen >= access_points.last_seen
+                           THEN excluded.last_signal_dbm ELSE access_points.last_signal_dbm END,
+                         last_link_quality_pct=CASE WHEN excluded.last_seen >= access_points.last_seen
+                           THEN excluded.last_link_quality_pct ELSE access_points.last_link_quality_pct END,
+                         last_channel_num=CASE WHEN excluded.last_seen >= access_points.last_seen
+                           THEN excluded.last_channel_num ELSE access_points.last_channel_num END,
+                         band=CASE WHEN excluded.last_seen >= access_points.last_seen
+                           THEN excluded.band ELSE access_points.band END,
+                         authentication=CASE WHEN excluded.last_seen >= access_points.last_seen
+                           THEN excluded.authentication ELSE access_points.authentication END,
+                         encryption=CASE WHEN excluded.last_seen >= access_points.last_seen
+                           THEN excluded.encryption ELSE access_points.encryption END,
+                         last_session_id=CASE WHEN excluded.last_seen >= access_points.last_seen
+                           THEN excluded.last_session_id ELSE access_points.last_session_id END""",
                     (bssid, ssid, row.get("_first_observed_at", observed_at), observed_at, signal_dbm, link_quality,
                      channel, band, authentication, encryption, session_id),
                 )
