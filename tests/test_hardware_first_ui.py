@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 from wifi_recon.ui.main_window import MainWindow, Worker
 
 
@@ -54,6 +54,30 @@ class HardwareFirstUiTests(unittest.TestCase):
         self.assertEqual(window.scan_rows, [])
         self.assertEqual(len(window.ap_inventory.snapshot()), 1)
         self.assertIn("0 个本轮 AP", window.statusBar().currentMessage())
+        window.close()
+
+    def test_scan_start_clears_previous_results_before_worker_can_fail(self):
+        with patch.object(MainWindow, "_refresh_adapters", lambda _self: None):
+            window = MainWindow()
+        adapter = {
+            "name": "WLAN 2", "display_name": "WLAN 2",
+            "is_wireless": True, "is_physical": True, "is_virtual": False,
+            "interface_guid": "22222222-2222-2222-2222-222222222222",
+        }
+        window.adapter_combo.addItem("WLAN 2", adapter)
+        window.scan_rows = [{"ssid": "Old AP", "bssid": "aa:bb:cc:dd:ee:ff"}]
+        window.latest_scan_rows = list(window.scan_rows)
+        window.table.setRowCount(1)
+        window.audit.setPlainText("Old scan audit")
+        with patch("wifi_recon.ui.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes), patch.object(
+            window, "_async"
+        ) as start_worker:
+            window._start_wifi_scan()
+        self.assertEqual(window.scan_rows, [])
+        self.assertEqual(window.latest_scan_rows, [])
+        self.assertEqual(window.table.rowCount(), 0)
+        self.assertEqual(window.audit.toPlainText(), "")
+        start_worker.assert_called_once()
         window.close()
 
     def test_radio_ui_only_draws_rssi_meter_when_real_samples_exist(self):

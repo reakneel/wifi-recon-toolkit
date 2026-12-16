@@ -496,7 +496,13 @@ class MainWindow(QMainWindow):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
+        # Clear the visible/current result set before starting work. If the
+        # worker fails or times out, a previous scan must not remain visible
+        # or be exportable as though it belonged to the new scan.
         self.latest_scan_rows = []
+        self.scan_rows = []
+        self.table.setRowCount(0)
+        self.audit.clear()
         self.bluetooth_rows = []
         self.ble_table.setRowCount(0)
         self.last_history_session = None
