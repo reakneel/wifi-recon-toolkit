@@ -25,6 +25,8 @@ AKM_NAMES = {
     9: "FT-SAE",
     11: "Suite-B",
     12: "Suite-B-192",
+    11: "Suite-B",
+    12: "Suite-B-192",
     18: "OWE",
 }
 
@@ -123,7 +125,11 @@ def parse_security_information_elements(
         authentication = "OWE"
     elif "PSK" in akm_names or "PSK-SHA256" in akm_names or "FT-PSK" in akm_names:
         authentication = "WPA2-Personal" if "RSN" in protocols else "WPA-Personal"
-    elif any("802.1X" in name or "Suite-B" in name for name in akm_names):
+    elif "Suite-B-192" in akm_names:
+        authentication = "WPA3-Enterprise-192"
+    elif "Suite-B" in akm_names:
+        authentication = "WPA3-Enterprise"
+    elif any("802.1X" in name for name in akm_names):
         authentication = "WPA2-Enterprise" if "RSN" in protocols else "WPA-Enterprise"
     elif protocols:
         authentication = f"{'/'.join(sorted(set(protocols)))} (AKM unknown)"
@@ -241,7 +247,11 @@ def parse_tshark_security_fields(
         authentication = "OWE"
     elif rsn_akms & {2, 4, 6}:
         authentication = "WPA2-Personal"
-    elif rsn_akms & {1, 3, 5, 11, 12}:
+    elif 12 in rsn_akms:
+        authentication = "WPA3-Enterprise-192"
+    elif 11 in rsn_akms:
+        authentication = "WPA3-Enterprise"
+    elif rsn_akms & {1, 3, 5}:
         authentication = "WPA2-Enterprise"
     elif wpa_akms & {2, 4}:
         authentication = "WPA-Personal"

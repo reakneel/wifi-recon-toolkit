@@ -69,6 +69,8 @@ def build(installer: bool) -> list[Path]:
         "--workpath", str(work_dir),
         "--specpath", str(spec_dir),
         "--collect-all", "bleak",
+        "--hidden-import", "serial",
+        "--hidden-import", "serial.tools.list_ports",
         "--hidden-import", "winrt.windows.devices.bluetooth",
         "--hidden-import", "winrt.windows.devices.bluetooth.advertisement",
         "--hidden-import", "winrt.windows.devices.enumeration",
