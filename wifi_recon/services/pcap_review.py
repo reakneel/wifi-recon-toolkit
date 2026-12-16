@@ -470,7 +470,6 @@ def capture_passive_80211(
     )
     os.close(descriptor)
     temporary_target = Path(temporary_name)
-    temporary_target.unlink()
     try:
         result = run_command([
             _tshark_path(), "-I", "-i", interface_path,
