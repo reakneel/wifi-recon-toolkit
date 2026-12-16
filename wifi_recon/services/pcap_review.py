@@ -9,6 +9,7 @@ import ctypes
 import os
 import re
 import shutil
+import tempfile
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -461,14 +462,31 @@ def capture_passive_80211(
             f"抓包信道回读不一致：请求 {channel}，驱动返回 {actual_channel or '未知'}。"
         )
     target.parent.mkdir(parents=True, exist_ok=True)
-    result = run_command([
-        _tshark_path(), "-I", "-i", interface_path,
-        "-a", f"duration:{int(duration_seconds)}", "-w", str(target),
-    ], timeout=int(duration_seconds) + 45)
-    if result.returncode != 0:
-        raise RuntimeError(result.stderr or result.stdout or "Npcap 被动抓包失败。")
-    if not target.exists() or target.stat().st_size <= 24:
-        raise RuntimeError("抓包完成但文件为空；没有产生有效 PCAP 数据。")
+    # Capture into a fresh sibling file. Never mistake a previous capture at
+    # the destination for output from this run, and preserve it if capture
+    # fails or produces an empty file.
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{target.stem}.", suffix=target.suffix, dir=str(target.parent)
+    )
+    os.close(descriptor)
+    temporary_target = Path(temporary_name)
+    temporary_target.unlink()
+    try:
+        result = run_command([
+            _tshark_path(), "-I", "-i", interface_path,
+            "-a", f"duration:{int(duration_seconds)}", "-w", str(temporary_target),
+        ], timeout=int(duration_seconds) + 45)
+        if result.returncode != 0:
+            raise RuntimeError(result.stderr or result.stdout or "Npcap 被动抓包失败。")
+        if not temporary_target.exists() or temporary_target.stat().st_size <= 24:
+            raise RuntimeError("抓包完成但文件为空；没有产生有效 PCAP 数据。")
+        # Publish the new capture atomically only after TShark has produced a
+        # non-empty PCAP/PCAPNG file. An existing destination remains intact
+        # on every failure before this point.
+        temporary_target.replace(target)
+    finally:
+        temporary_target.unlink(missing_ok=True)
+
     from wifi_recon.services.radio_analysis import analyze_80211_capture
     return analyze_80211_capture(str(target))
 
