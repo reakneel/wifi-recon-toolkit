@@ -158,7 +158,15 @@ def parse_bss_entry(entry: WLAN_BSS_ENTRY, information_elements: bytes = b"") ->
     """Convert one WLAN_BSS_ENTRY into an AP row without inventing security data."""
     length = min(int(entry.dot11Ssid.uSSIDLength), DOT11_SSID_MAX_LENGTH)
     ssid_bytes = bytes(entry.dot11Ssid.ucSSID[:length])
-    ssid = ssid_bytes.decode("utf-8", errors="replace") if ssid_bytes else "<隐藏 SSID>"
+    if not ssid_bytes:
+        ssid = "<隐藏 SSID>"
+    else:
+        try:
+            ssid = ssid_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            # 802.11 SSIDs are opaque octet strings, not guaranteed UTF-8.
+            # Preserve undecodable identifiers instead of silently replacing bytes.
+            ssid = f"<非 UTF-8 SSID: {ssid_bytes.hex()}>"
     bssid = ":".join(f"{value:02x}" for value in entry.dot11Bssid)
     channel, band, frequency_mhz = channel_from_frequency_khz(entry.ulChCenterFrequency)
     rssi = int(entry.lRssi)
