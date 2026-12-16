@@ -86,6 +86,8 @@ Pass criteria:
 - Compare parsed Beacon/Probe Response count and BSSID list against Wireshark.
 - Confirm channel distribution uses observed AP/frame counts, not a fabricated airtime/utilization percentage.
 - Confirm RSSI average/minimum/maximum only appears when Radiotap samples exist.
+- Confirm all decoded management-frame subtype counts (Association, Probe, Beacon, Authentication, Deauthentication, Action, etc.) match Wireshark display filters.
+- Confirm AP inventory remains limited to Beacon/Probe Response and is not inflated by other management frames.
 - Confirm RSN/WPA/privacy information is extracted from actual IEs where available; missing security metadata remains unknown.
 
 ## 0.5 — local history and security audit
@@ -94,7 +96,8 @@ Pass criteria:
 - Confirm SQLite database exists at `%LOCALAPPDATA%\WiFiReconToolkit\history.sqlite3`.
 - Confirm BSSID identity, first_seen, last_seen and scan_count persist after closing and reopening the app.
 - Confirm one scan with duplicate observations increments scan_count only once per BSSID.
-- Confirm open/WEP/legacy privacy/TKIP/WPA/WPA2/WPA3 findings reflect decoded fields.
+- Confirm open/WEP/legacy privacy/TKIP/WPA/WPA2/WPA3 and WPA2/WPA3 transition findings reflect decoded fields.
+- Confirm WPA3 Enterprise Suite-B / Suite-B-192 AKM values are not mislabeled as WPA2 Enterprise.
 - Confirm unknown authentication/encryption is not silently labelled open.
 - Confirm no passwords, PSKs or credentials are stored.
 - Confirm database operations release file handles and the database can be moved/removed after the app closes.
@@ -102,9 +105,12 @@ Pass criteria:
 ## 0.6 — passive BLE, GPS and GeoJSON survey
 
 - Install Bleak from `requirements.txt`.
-- Run “扫描附近 BLE（被动广播）”; verify nearby advertisement address, local name, RSSI and advertised service UUIDs.
+- Run “扫描附近 BLE（被动广播）”; verify nearby advertisement address, local name, RSSI, advertised service UUIDs, Manufacturer Data and Tx Power.
 - Confirm scan mode is passive and the app does not connect, pair or read GATT characteristics.
-- Import a user-provided NMEA log containing checksummed RMC sentences.
+- Click “刷新 GPS 串口”; verify the actual USB GPS COM port appears, or enter the COM port manually.
+- Select the receiver baud rate (commonly 9600) and read a live NMEA RMC fix from the USB/serial GPS receiver.
+- Confirm invalid checksums and void (V) fixes are ignored and the serial port is closed after a valid fix or timeout.
+- Also import a user-provided NMEA log containing checksummed RMC sentences.
 - Confirm active fixes, UTC timestamps, hemisphere and decimal coordinates parse correctly.
 - Confirm invalid checksums and void (V) fixes are rejected.
 - Complete Wi-Fi and/or BLE observations at a known location.

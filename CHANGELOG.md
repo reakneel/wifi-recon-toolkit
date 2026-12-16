@@ -12,7 +12,11 @@ This work is not a version release and is not yet hardware-accepted.
 - Keep the current AP table and CSV limited to the latest scan so old observations cannot masquerade as new results.
 - Treat zero-frame and failed scans as explicit empty/failure outcomes, never as successful discovery.
 - Rework the Windows test suite and CI. Hardware validation on the target Windows 10 machine remains pending.
-- 0.4–0.6 are not considered re-accepted in this rebuild; they will be reviewed again after the 0.2/0.3 hardware path is verified.
+- Extend 0.4 capture analysis to count every decoded 802.11 management-frame subtype separately from the Beacon/Probe Response AP inventory.
+- Extend 0.5 defensive audit classification for WPA2/WPA3 transition mode and WPA3 Enterprise Suite-B / Suite-B-192 AKMs.
+- Extend 0.6 BLE inventory and GeoJSON persistence with Manufacturer Data, Tx Power and scan mode.
+- Add live USB/serial GPS NMEA RMC reading, COM-port enumeration, baud-rate selection and strict checksum/fix validation alongside NMEA file import.
+- Add regression tests for the above paths. All target Windows hardware checks remain pending and must be recorded separately from CI.
 
 ## 0.4.0 — AR9271 passive capture implementation
 

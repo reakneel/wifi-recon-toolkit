@@ -394,6 +394,12 @@ class HistoryStore:
                     "address": str(device.get("address") or ""),
                     "rssi": _integer(device.get("rssi")),
                     "service_uuids": list(device.get("service_uuids") or []),
+                    "manufacturer_data": {
+                        str(key): str(value)
+                        for key, value in (device.get("manufacturer_data") or {}).items()
+                    },
+                    "tx_power": _integer(device.get("tx_power")),
+                    "scan_mode": str(device.get("scan_mode") or "unknown"),
                     "gps_source": str(gps_fix.get("source") or "user-imported NMEA"),
                     "gps_fix_observed_at": gps_observed_at,
                 }

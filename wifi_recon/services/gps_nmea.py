@@ -1,9 +1,10 @@
-"""Strict NMEA RMC parser for user-imported GPS logs (no OS location access)."""
+"""Strict NMEA RMC parser for imported logs and live serial GPS receivers."""
 from __future__ import annotations
 
-from datetime import datetime, time, timezone
+from datetime import datetime, timezone
 import math
 from pathlib import Path
+import time
 
 
 def _checksum_valid(sentence: str) -> bool:
@@ -124,3 +125,68 @@ def parse_nmea_file(path: str | Path) -> dict:
     report = parse_nmea_text(source.read_text(encoding="utf-8-sig", errors="replace"))
     report["source_file"] = str(source)
     return report
+
+
+
+def list_gps_serial_ports() -> list[dict]:
+    """Return serial ports visible to pyserial without opening any device."""
+    try:
+        from serial.tools import list_ports
+    except ImportError as exc:
+        raise RuntimeError("未安装 pyserial。请执行 pip install -r requirements.txt。") from exc
+    return [
+        {"device": str(item.device), "description": str(item.description or "")}
+        for item in list_ports.comports()
+    ]
+
+
+def read_gps_serial(
+    port: str,
+    baudrate: int = 9600,
+    timeout_seconds: float = 20.0,
+) -> dict:
+    """Read a live serial NMEA stream until a valid RMC fix arrives or timeout expires."""
+    device = str(port or "").strip()
+    if not device:
+        raise ValueError("请先选择 GPS 串口（例如 COM3）。")
+    baud = int(baudrate)
+    if baud not in {4800, 9600, 19200, 38400, 57600, 115200}:
+        raise ValueError("GPS 波特率不在支持列表中。")
+    duration = float(timeout_seconds)
+    if not math.isfinite(duration) or not 3.0 <= duration <= 180.0:
+        raise ValueError("GPS 等待时长必须在 3–180 秒之间。")
+    try:
+        import serial
+    except ImportError as exc:
+        raise RuntimeError("未安装 pyserial。请执行 pip install -r requirements.txt。") from exc
+
+    deadline = time.monotonic() + duration
+    try:
+        with serial.Serial(device, baudrate=baud, timeout=1.0) as connection:
+            while time.monotonic() < deadline:
+                raw = connection.readline()
+                if not raw:
+                    continue
+                line = raw.decode("ascii", errors="replace").strip()
+                checksum = line.rsplit("*", 1)[-1]
+                if (
+                    not line.startswith("$")
+                    or len(checksum) != 2
+                    or any(char not in "0123456789abcdefABCDEF" for char in checksum)
+                ):
+                    continue
+                try:
+                    fix = parse_nmea_line(line)
+                except ValueError:
+                    continue
+                if fix is not None:
+                    fix["source"] = "live serial NMEA RMC"
+                    fix["serial_port"] = device
+                    fix["baudrate"] = baud
+                    return fix
+    except Exception as exc:
+        raise RuntimeError(f"读取 GPS 串口 {device} 失败：{exc}") from exc
+    raise TimeoutError(
+        f"在 {duration:g} 秒内没有从 {device} 收到带有效校验和的 RMC 定位。"
+        "请检查 COM 端口、波特率、GPS 天线视野和定位状态。"
+    )

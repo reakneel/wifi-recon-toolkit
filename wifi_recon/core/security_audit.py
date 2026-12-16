@@ -123,7 +123,11 @@ def parse_security_information_elements(
         authentication = "OWE"
     elif "PSK" in akm_names or "PSK-SHA256" in akm_names or "FT-PSK" in akm_names:
         authentication = "WPA2-Personal" if "RSN" in protocols else "WPA-Personal"
-    elif any("802.1X" in name or "Suite-B" in name for name in akm_names):
+    elif "Suite-B-192" in akm_names:
+        authentication = "WPA3-Enterprise-192"
+    elif "Suite-B" in akm_names:
+        authentication = "WPA3-Enterprise"
+    elif any("802.1X" in name for name in akm_names):
         authentication = "WPA2-Enterprise" if "RSN" in protocols else "WPA-Enterprise"
     elif protocols:
         authentication = f"{'/'.join(sorted(set(protocols)))} (AKM unknown)"
@@ -241,7 +245,11 @@ def parse_tshark_security_fields(
         authentication = "OWE"
     elif rsn_akms & {2, 4, 6}:
         authentication = "WPA2-Personal"
-    elif rsn_akms & {1, 3, 5, 11, 12}:
+    elif 12 in rsn_akms:
+        authentication = "WPA3-Enterprise-192"
+    elif 11 in rsn_akms:
+        authentication = "WPA3-Enterprise"
+    elif rsn_akms & {1, 3, 5}:
         authentication = "WPA2-Enterprise"
     elif wpa_akms & {2, 4}:
         authentication = "WPA-Personal"
@@ -313,6 +321,11 @@ def audit_security(authentication: str, encryption: str) -> dict:
         return {
             "level": "UNKNOWN", "label": "RSN 认证套件未完整解码",
             "advice": "观察到 RSN 信息元素，但认证套件字段不完整；不能据此断言具体 WPA2/WPA3 模式或风险等级。",
+        }
+    if "transition" in auth:
+        return {
+            "level": "MEDIUM", "label": "WPA2/WPA3 过渡模式",
+            "advice": "该网络同时提供 WPA2-PSK 与 WPA3-SAE 兼容模式；旧客户端可能回退到 WPA2。条件允许时优先使用 WPA3-only 配置。",
         }
     if "wpa3" in auth or auth == "owe":
         return {

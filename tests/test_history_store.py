@@ -150,6 +150,7 @@ class HistoryStoreTests(unittest.TestCase):
         devices = [{
             "name": "Nearby BLE sensor", "address": "AA:BB:CC:DD:EE:10",
             "rssi": -72, "service_uuids": ["180F"],
+            "manufacturer_data": {"76": "0102"}, "tx_power": -4, "scan_mode": "passive",
             "observed_at": "2026-12-14T00:00:10+00:00",
         }]
         self.store.record_geolocated_scan(
@@ -173,6 +174,9 @@ class HistoryStoreTests(unittest.TestCase):
         self.assertEqual(bluetooth["latitude"], 35.7)
         self.assertEqual(bluetooth["observed_at"], "2026-12-14T00:00:10+00:00")
         self.assertEqual(bluetooth["properties"]["gps_fix_observed_at"], "2026-12-14T00:01:00Z")
+        self.assertEqual(bluetooth["properties"]["manufacturer_data"], {"76": "0102"})
+        self.assertEqual(bluetooth["properties"]["tx_power"], -4)
+        self.assertEqual(bluetooth["properties"]["scan_mode"], "passive")
         self.assertEqual(self.store.list_access_points()[0]["scan_count"], 1)
 
     def test_invalid_gps_coordinates_are_rejected(self):

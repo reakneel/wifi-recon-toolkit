@@ -1,62 +1,50 @@
-# Hardware-first acceptance plan — restart from real discovery
+# 0.4–0.6 implementation and Windows hardware acceptance
 
-This document deliberately does NOT claim that 0.2–0.6 are accepted. The current rebuild is focused on the 0.2 foundation: real Windows adapter inventory and real nearby Wi-Fi discovery. Later milestones remain blocked until the actual scan path is reviewed and shown to work.
+This document separates source implementation, automated tests and physical-device acceptance. A passing CI run does not prove that the target Windows 10 adapters or GPS receiver work.
 
-## 0.2 — real Windows adapter inventory
+## 0.4 — 802.11 protocol and radio analysis
 
-- [ ] Extract the latest source ZIP to a clean directory.
-- [ ] Run the application on Windows 10 x64.
-- [ ] Click “刷新真实网卡”.
-- [ ] Compare each row against Windows Device Manager and these commands:
+- [ ] Import the same PCAP/PCAPNG into the app and Wireshark.
+- [ ] Compare management-frame subtype counts using Wireshark display filters for Association, Reassociation, Probe, Beacon, Authentication, Disassociation, Deauthentication and Action.
+- [ ] Verify AP inventory contains Beacon/Probe Response BSSIDs only; subtype totals must not be reported as AP count.
+- [ ] Compare channel and BSSID counts with the capture.
+- [ ] Compare Radiotap RSSI samples; absent signal metadata must remain unknown.
+- [ ] Confirm channel counts are observations, not airtime utilization or spectrum occupancy.
 
-    Get-NetAdapter -IncludeHidden | Format-List Name,InterfaceDescription,Status,MacAddress,ifIndex,InterfaceGuid,HardwareInterface,Virtual,PnPDeviceID
+## 0.5 — history database and defensive security audit
 
-    Get-CimInstance Win32_NetworkAdapter | Format-List NetConnectionID,Name,NetConnectionStatus,MACAddress,GUID,PNPDeviceID,PhysicalAdapter,AdapterTypeID
+- [ ] Complete at least two scans of the same AP and confirm BSSID, first_seen, last_seen, scan_count and per-session observations persist after restart.
+- [ ] Confirm duplicate BSSIDs within one scan increment scan_count once.
+- [ ] Confirm Open, WEP, Legacy Privacy, TKIP, legacy WPA, WPA2, WPA2/WPA3 transition, WPA3-Personal, WPA3-Enterprise and Suite-B-192 are classified from decoded fields.
+- [ ] Confirm unknown/missing security fields remain UNKNOWN and are never inferred to be Open.
+- [ ] Confirm audit findings retain session, BSSID, timestamp, severity and defensive advice.
+- [ ] Confirm no passwords, PSKs or credentials are stored.
 
-    Get-PnpDevice -Class Net -PresentOnly:$false | Format-List Status,FriendlyName,InstanceId
+## 0.6 — BLE, live GPS and environment mapping
 
-- [ ] Confirm the actual AR9271 Windows name, interface description, status, MAC, GUID, PnP Instance ID and driver version are displayed.
-- [ ] Confirm AX200 remains visible with its real disabled state if Windows reports it.
-- [ ] Confirm virtual Wi-Fi Direct adapters remain visible in inventory but are not offered as physical scan targets.
-- [ ] Confirm no model name is hard-coded as a substitute for the live Windows result.
+- [ ] Run passive BLE scan and compare address, local name, RSSI, Service UUIDs, Manufacturer Data and Tx Power with a trusted BLE scanner.
+- [ ] Confirm passive mode; the app must not connect, pair or read GATT characteristics.
+- [ ] Refresh GPS serial ports and identify the actual USB GPS COM port.
+- [ ] Select the receiver's baud rate and read a live checksummed RMC fix.
+- [ ] Confirm void fixes, invalid checksums and invalid coordinates are rejected.
+- [ ] Import a historical NMEA file and verify valid fixes and rejected-line reporting.
+- [ ] Complete Wi-Fi and/or BLE observations at a known location and explicitly confirm GPS association.
+- [ ] Export GeoJSON; verify longitude/latitude coordinate order and retained BLE manufacturer metadata.
+- [ ] Review precise coordinates, SSIDs, BSSIDs and BLE addresses before sharing the export.
 
-## 0.2 — actual nearby Wi-Fi discovery
+## Evidence record
 
-### Managed WLAN path (AX200)
+| Evidence | Status |
+|---|---|
+| 802.11 management subtype counts match Wireshark | Pending |
+| Channel / Radiotap RSSI comparison | Pending |
+| SQLite persistence and migrations | Pending |
+| Defensive audit rule coverage | Pending |
+| BLE passive scan on target adapter | Pending |
+| BLE Manufacturer Data / Tx Power retained in GeoJSON | Pending |
+| USB GPS COM port enumeration | Pending |
+| Live GPS RMC fix | Pending |
+| GeoJSON opens in QGIS or another viewer | Pending |
+| Windows EXE and installer launch | Pending |
 
-- [ ] Temporarily enable AX200 in Windows Device Manager.
-- [ ] Refresh the adapter inventory and select the AX200 row.
-- [ ] Choose “Windows WLAN 托管扫描”.
-- [ ] Confirm the app uses the matching Interface GUID, triggers Native WLAN WlanScan, waits for the scan-complete notification, and then reads WlanGetNetworkBssList.
-- [ ] Compare SSID, BSSID, channel and signal against a separate trusted Wi-Fi analyzer.
-- [ ] Confirm a timeout or failed scan produces an explicit error, not stale AP data.
-
-### Passive Monitor path (AR9271)
-
-- [ ] Keep AX200 disabled if testing the dedicated AR9271 setup.
-- [ ] Install Npcap with “Support raw 802.11 traffic (and monitor mode) for wireless adapters” enabled.
-- [ ] Install Wireshark/TShark and run the app as Administrator.
-- [ ] Confirm Npcap Dot11Support is enabled and the npcap service is running.
-- [ ] Confirm WlanHelper reports Monitor Mode support for the selected AR9271.
-- [ ] Confirm the Windows Interface GUID maps to exactly one NPF GUID; the app must not guess by interface number.
-- [ ] Start a 2.4 GHz passive scan and confirm the driver channel readback matches each requested channel before TShark capture begins.
-- [ ] Compare known nearby AP SSIDs/BSSIDs with a separate trusted Wi-Fi analyzer.
-- [ ] Confirm the UI shows only this scan's AP rows. A zero-result scan must clear the current result table rather than leaving old APs visible.
-- [ ] Confirm zero frames are reported as zero observations, not a successful scan.
-
-## 0.3 — Npcap capture validation (blocked on 0.2 hardware evidence)
-
-- [ ] Only begin after the AR9271 scan path above is reviewed.
-- [ ] Capture a 30–60 second PCAPNG on the confirmed AR9271 NPF interface.
-- [ ] Inspect Beacon / Probe Response frames and Radiotap channel/RSSI metadata in Wireshark.
-- [ ] Record the exact TShark version, Npcap version, driver version and frame count.
-
-## 0.4–0.6 — not ready for acceptance
-
-Protocol/radio analysis, audit history, BLE scanning, GPS import and GeoJSON mapping must be re-reviewed and re-tested after 0.2 and 0.3 are confirmed. Their presence in the repository or UI is not evidence that those milestones are complete.
-
-## Evidence to return
-
-For a failure, include the exact step, adapter name/description, driver provider/version, app error, scripts/doctor.bat output and (where relevant) TShark interface list. Redact private SSIDs, device addresses and precise coordinates if they are not needed.
-
-**Acceptance status: Pending. No Windows 10 hardware pass is claimed by CI.**
+**Acceptance status: Pending target Windows 10 evidence. No physical-hardware pass is claimed by source code or CI alone.**

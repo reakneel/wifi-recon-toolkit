@@ -15,7 +15,9 @@ from wifi_recon.services.capture_validation import evaluate_capture_metadata, in
 from wifi_recon.services.diagnostics import collect_diagnostics
 from wifi_recon.services.history_store import HistoryStore
 from wifi_recon.services.bluetooth_inventory import scan_nearby_ble
-from wifi_recon.services.gps_nmea import parse_nmea_file
+from wifi_recon.services.gps_nmea import (
+    list_gps_serial_ports, parse_nmea_file, read_gps_serial,
+)
 from wifi_recon.services.geojson_export import export_geojson
 from wifi_recon.services.hardware import enumerate_windows_adapters
 from wifi_recon.services.pcap_review import (
@@ -282,24 +284,41 @@ class MainWindow(QMainWindow):
         ble_button.clicked.connect(self._start_ble_scan)
         nmea_button = QPushButton("导入 NMEA GPS 日志")
         nmea_button.clicked.connect(self._import_nmea)
+        refresh_gps_button = QPushButton("刷新 GPS 串口")
+        refresh_gps_button.clicked.connect(self._refresh_gps_ports)
+        self.gps_port_combo = QComboBox()
+        self.gps_port_combo.setEditable(True)
+        self.gps_port_combo.setMinimumWidth(130)
+        self.gps_port_combo.setPlaceholderText("COM3")
+        self.gps_baud_combo = QComboBox()
+        for baud in (4800, 9600, 19200, 38400, 57600, 115200):
+            self.gps_baud_combo.addItem(str(baud), baud)
+        self.gps_baud_combo.setCurrentText("9600")
+        live_gps_button = QPushButton("读取实时 GPS 定位")
+        live_gps_button.clicked.connect(self._read_live_gps)
         export_button = QPushButton("关联当前扫描并导出 GeoJSON")
         export_button.clicked.connect(self._geotag_and_export)
         controls.addWidget(ble_button)
         controls.addWidget(nmea_button)
+        controls.addWidget(refresh_gps_button)
+        controls.addWidget(self.gps_port_combo)
+        controls.addWidget(self.gps_baud_combo)
+        controls.addWidget(live_gps_button)
         controls.addWidget(export_button)
         layout.addLayout(controls)
 
-        layout.addWidget(QLabel("GPS 位置（仅来自用户导入的 NMEA RMC 文件）"))
+        layout.addWidget(QLabel("GPS 位置（来自导入的 NMEA 日志或实时串口 RMC 定位）"))
         self.gps_fix_combo = QComboBox()
         self.gps_fix_combo.setMinimumWidth(500)
         layout.addWidget(self.gps_fix_combo)
-        self.gps_status = QLabel("尚未导入 GPS 日志。")
+        self.gps_status = QLabel("尚未取得 GPS 定位。实时 GPS 需要 USB/串口 GPS 接收器并且有有效定位。")
         layout.addWidget(self.gps_status)
 
         layout.addWidget(QLabel("附近 BLE 广播设备（被动接收；不会连接或配对）"))
-        self.ble_table = QTableWidget(0, 5)
+        self.ble_table = QTableWidget(0, 8)
         self.ble_table.setHorizontalHeaderLabels([
-            "设备名称", "BLE 地址", "RSSI", "Service UUID", "观察时间（UTC）",
+            "设备名称", "BLE 地址", "RSSI", "Service UUID", "Manufacturer Data",
+            "Tx Power", "扫描模式", "观察时间（UTC）",
         ])
         self.ble_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.ble_table.horizontalHeader().setStretchLastSection(True)
@@ -322,9 +341,12 @@ class MainWindow(QMainWindow):
         self.bluetooth_rows = [dict(row) for row in rows]
         self.ble_table.setRowCount(len(rows))
         for index, item in enumerate(rows):
+            manufacturer = item.get("manufacturer_data") or {}
             values = [
                 item.get("name"), item.get("address"), item.get("rssi"),
-                ", ".join(item.get("service_uuids") or []), item.get("observed_at"),
+                ", ".join(item.get("service_uuids") or []),
+                "; ".join(f"{key}={value}" for key, value in sorted(manufacturer.items())),
+                item.get("tx_power"), item.get("scan_mode"), item.get("observed_at"),
             ]
             for column, value in enumerate(values):
                 self.ble_table.setItem(index, column, QTableWidgetItem(str(value or "")))
@@ -333,6 +355,59 @@ class MainWindow(QMainWindow):
             "没有建立连接、配对或读取 GATT 特征。"
         )
         self.statusBar().showMessage(f"BLE 被动扫描完成 · {len(rows)} 个设备")
+
+    def _refresh_gps_ports(self):
+        try:
+            ports = list_gps_serial_ports()
+            current = self.gps_port_combo.currentText().strip()
+            self.gps_port_combo.clear()
+            for item in ports:
+                self.gps_port_combo.addItem(
+                    f"{item['device']} · {item['description']}", item["device"]
+                )
+            if current:
+                self.gps_port_combo.setEditText(current)
+            elif ports:
+                self.gps_port_combo.setCurrentIndex(0)
+            self.environment_log.setPlainText(
+                "GPS 串口枚举完成：\n" + "\n".join(
+                    f"{item['device']} · {item['description']}" for item in ports
+                ) if ports else "没有枚举到串口设备。可手动输入 COM 端口。"
+            )
+        except Exception as exc:
+            self._error(f"枚举 GPS 串口失败：{exc}")
+
+    def _read_live_gps(self):
+        port = self.gps_port_combo.currentData() or self.gps_port_combo.currentText().split(" · ", 1)[0].strip()
+        baud = self.gps_baud_combo.currentData() or 9600
+        self.environment_log.setPlainText(
+            f"正在从 {port or '未指定端口'} 读取实时 NMEA RMC，等待有效定位……"
+        )
+        self._async(
+            lambda: read_gps_serial(port, baudrate=baud, timeout_seconds=20.0),
+            self._show_live_gps_fix,
+        )
+
+    def _show_live_gps_fix(self, fix: dict):
+        self.gps_fixes = [dict(fix)]
+        self.gps_fix_combo.clear()
+        label = (
+            f"{fix['observed_at']} · {fix['latitude']:.6f}, "
+            f"{fix['longitude']:.6f} · 实时串口"
+        )
+        self.gps_fix_combo.addItem(label, fix)
+        self.gps_status.setText(
+            f"实时 GPS 定位成功 · {fix.get('serial_port')} @ {fix.get('baudrate')} · "
+            f"{fix['latitude']:.6f}, {fix['longitude']:.6f} · {fix['observed_at']}"
+        )
+        self.environment_log.setPlainText(
+            "实时 NMEA RMC 定位已通过校验和及坐标范围验证。\n"
+            f"串口：{fix.get('serial_port')} · 波特率：{fix.get('baudrate')}\n"
+            f"UTC：{fix['observed_at']}\n"
+            f"坐标：{fix['latitude']:.6f}, {fix['longitude']:.6f}\n"
+            "位置将在用户确认后关联到当前 Wi-Fi / BLE 观测。"
+        )
+        self.statusBar().showMessage("实时 GPS 定位成功")
 
     def _import_nmea(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -704,15 +779,24 @@ class MainWindow(QMainWindow):
 
     def _show_passive_capture(self, result):
         self._show_capture_analysis(result)
-        self.statusBar().showMessage(f"被动抓包完成 · {result['frame_count']} 个管理帧")
+        self.statusBar().showMessage(
+            f"被动抓包完成 · {result.get('management_frame_count', result['frame_count'])} 个管理帧 · "
+            f"{result.get('ap_count', len(result.get('networks', [])))} 个 AP"
+        )
 
     def _show_capture_analysis(self, result):
         verdict = evaluate_capture_metadata(result)
         lines = [
             result.get("message", ""),
             f"捕获证据判定：{verdict['status']} · {verdict['detail']}",
-            f"Beacon / Probe Response 管理帧：{result.get('frame_count', 0)}",
+            f"802.11 管理帧总数：{result.get('management_frame_count', result.get('frame_count', 0))}",
+            f"Beacon / Probe Response：{result.get('frame_count', 0)}",
             f"唯一 AP / BSSID：{result.get('ap_count', len(result.get('networks', [])))}",
+            "", "=== 管理帧子类型分布 ===",
+            *[
+                f"{item.get('name', 'Unknown')} ({item.get('value', '')})：{item.get('count', 0)}"
+                for item in result.get("management_subtype_counts", [])
+            ],
             "", "=== 信道分布（观察到的 AP / 管理帧，不代表空口占用率） ===",
         ]
         channels = result.get("channel_distribution", [])

@@ -2,7 +2,10 @@ import unittest
 from unittest.mock import patch
 
 from wifi_recon.core.commands import CommandResult
-from wifi_recon.services.radio_analysis import analyze_80211_capture, summarize_radio_observations
+from wifi_recon.services.radio_analysis import (
+    analyze_80211_capture, parse_management_subtype_counts,
+    summarize_radio_observations,
+)
 
 
 class RadioAnalysisTests(unittest.TestCase):
@@ -38,6 +41,16 @@ class RadioAnalysisTests(unittest.TestCase):
         })
         self.assertIn("不是空口占用率", summary["interpretation"])
 
+    def test_management_subtype_parser_counts_all_management_subtypes(self):
+        counts = parse_management_subtype_counts(
+            "0x0000\n0x0008\n0x0008\n0x000c\ninvalid\n"
+        )
+        self.assertEqual(counts, [
+            {"value": "0x0000", "name": "Association Request", "count": 1},
+            {"value": "0x0008", "name": "Beacon", "count": 2},
+            {"value": "0x000c", "name": "Deauthentication", "count": 1},
+        ])
+
     def test_missing_radiotap_samples_remain_unknown(self):
         summary = summarize_radio_observations({
             "frame_count": 1,
@@ -59,10 +72,16 @@ class RadioAnalysisTests(unittest.TestCase):
         )
         run.side_effect = [
             CommandResult(["tshark.exe"], 0, fields, ""),
+            CommandResult(["tshark.exe"], 0, "0x0008\n0x0008\n0x000c", ""),
             CommandResult(["tshark.exe"], 0, "Protocol Hierarchy: ieee80211", ""),
         ]
         result = analyze_80211_capture("capture.pcapng")
         self.assertEqual(result["frame_count"], 2)
+        self.assertEqual(result["management_frame_count"], 3)
+        self.assertEqual(result["management_subtype_counts"], [
+            {"value": "0x0008", "name": "Beacon", "count": 2},
+            {"value": "0x000c", "name": "Deauthentication", "count": 1},
+        ])
         self.assertEqual(result["ap_count"], 1)
         self.assertEqual(result["channel_distribution"][0]["channel"], 6)
         self.assertEqual(result["signal_summary"]["average_dbm"], -50.0)

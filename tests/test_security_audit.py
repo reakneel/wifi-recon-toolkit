@@ -1,7 +1,7 @@
 import unittest
 
 from wifi_recon.core.security_audit import (
-    audit_security, parse_security_information_elements, parse_tshark_security_fields, parse_tshark_security_fields,
+    audit_security, parse_security_information_elements, parse_tshark_security_fields,
 )
 
 
@@ -86,6 +86,20 @@ class SecurityAuditTests(unittest.TestCase):
         self.assertEqual(result["authentication"], "RSN (AKM unknown)")
         self.assertEqual(result["security_protocols"], ["RSN"])
 
+    def test_suite_b_enterprise_akms_are_classified_as_wpa3_enterprise(self):
+        suite_b = parse_security_information_elements(rsn_ie((11,), 4), privacy_enabled=True)
+        suite_b_192 = parse_security_information_elements(rsn_ie((12,), 10), privacy_enabled=True)
+        self.assertEqual(suite_b["authentication"], "WPA3-Enterprise")
+        self.assertEqual(suite_b_192["authentication"], "WPA3-Enterprise-192")
+        self.assertEqual(audit_security(suite_b["authentication"], suite_b["encryption"])["level"], "LOW")
+        self.assertEqual(audit_security(suite_b_192["authentication"], suite_b_192["encryption"])["level"], "LOW")
+
+    def test_tshark_suite_b_enterprise_akms_are_classified_as_wpa3(self):
+        suite_b = parse_tshark_security_fields("1", "11", "CCMP", "CCMP")
+        suite_b_192 = parse_tshark_security_fields("1", "12", "GCMP-256", "GCMP-256")
+        self.assertEqual(suite_b["authentication"], "WPA3-Enterprise")
+        self.assertEqual(suite_b_192["authentication"], "WPA3-Enterprise-192")
+
     def test_sae_is_identified_as_wpa3(self):
         result = parse_security_information_elements(rsn_ie((8,), 4), privacy_enabled=True)
         self.assertEqual(result["authentication"], "WPA3-Personal")
@@ -113,6 +127,7 @@ class SecurityAuditTests(unittest.TestCase):
         result = parse_tshark_security_fields("1", "2,8", "4", "4", "", "", "")
         self.assertEqual(result["authentication"], "WPA2/WPA3 Transition")
         self.assertEqual(result["encryption"], "CCMP")
+        self.assertEqual(audit_security(result["authentication"], result["encryption"])["level"], "MEDIUM")
         opened = parse_tshark_security_fields("0", "", "", "", "", "", "")
         self.assertEqual(opened["authentication"], "Open")
         self.assertEqual(opened["encryption"], "None")

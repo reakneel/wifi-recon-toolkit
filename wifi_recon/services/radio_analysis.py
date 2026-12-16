@@ -9,6 +9,59 @@ from wifi_recon.services.pcap_review import (
 )
 
 
+MANAGEMENT_FRAME_FILTER = "wlan.fc.type == 0"
+MANAGEMENT_SUBTYPE_NAMES = {
+    0: "Association Request",
+    1: "Association Response",
+    2: "Reassociation Request",
+    3: "Reassociation Response",
+    4: "Probe Request",
+    5: "Probe Response",
+    6: "Timing Advertisement",
+    7: "Reserved 7",
+    8: "Beacon",
+    9: "ATIM",
+    10: "Disassociation",
+    11: "Authentication",
+    12: "Deauthentication",
+    13: "Action",
+    14: "Action No Ack",
+    15: "Reserved 15",
+}
+
+
+def parse_management_subtype_counts(text: str) -> list[dict]:
+    """Count all decoded 802.11 management-frame subtypes without inspecting payloads."""
+    counts: dict[int, int] = defaultdict(int)
+    for line in str(text or "").splitlines():
+        token = line.strip()
+        if not token:
+            continue
+        try:
+            value = int(token, 0)
+        except ValueError:
+            try:
+                value = int(token, 10)
+            except ValueError:
+                continue
+        # wlan.fc.type_subtype encodes frame type in the upper nibble.
+        if 0 <= value <= 0x000F:
+            subtype = value
+        elif (value >> 4) == 0:
+            subtype = value & 0x000F
+        else:
+            continue
+        counts[subtype] += 1
+    return [
+        {
+            "value": f"0x{0x0000 | subtype:04x}",
+            "name": MANAGEMENT_SUBTYPE_NAMES[subtype],
+            "count": counts[subtype],
+        }
+        for subtype in sorted(counts)
+    ]
+
+
 def summarize_radio_observations(parsed: dict) -> dict:
     networks = list(parsed.get("networks", []))
     channels: dict[tuple[str, int], dict] = {}
@@ -59,16 +112,27 @@ def analyze_80211_capture(path: str) -> dict:
         raise RuntimeError(fields.stderr or fields.stdout or "无法解析 PCAP 中的 802.11 管理帧。")
     parsed = parse_80211_rows(fields.stdout)
     summary = summarize_radio_observations(parsed)
+    management = run_command([
+        tshark, "-r", str(path), "-Y", MANAGEMENT_FRAME_FILTER,
+        "-T", "fields", "-E", "quote=n", "-e", "wlan.fc.type_subtype",
+    ], timeout=90)
+    if management.returncode != 0:
+        raise RuntimeError(
+            management.stderr or management.stdout or "无法统计 802.11 管理帧子类型。"
+        )
+    subtype_counts = parse_management_subtype_counts(management.stdout)
     hierarchy = run_command([tshark, "-r", str(path), "-q", "-z", "io,phs"], timeout=90)
     if hierarchy.returncode != 0:
         raise RuntimeError(hierarchy.stderr or hierarchy.stdout or "无法读取抓包协议层级。")
     return {
         **summary,
         "networks": parsed["networks"],
+        "management_frame_count": sum(item["count"] for item in subtype_counts),
+        "management_subtype_counts": subtype_counts,
         "protocol_summary": hierarchy.stdout or hierarchy.stderr or "无协议层级统计。",
         "message": (
-            "已完成 Beacon / Probe Response 解析。"
+            "已完成 802.11 管理帧子类型统计及 Beacon / Probe Response AP 解析。"
             if summary["frame_count"] else
-            "抓包文件中没有解析到 Beacon / Probe Response；请确认抓包接口、Monitor Mode、信道和捕获窗口。"
+            "已完成管理帧统计，但没有解析到 Beacon / Probe Response AP；请确认抓包接口、Monitor Mode、信道和捕获窗口。"
         ),
     }
