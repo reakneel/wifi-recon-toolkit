@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sqlite3
@@ -346,7 +347,7 @@ class HistoryStore:
     ) -> str:
         latitude = float(gps_fix["latitude"])
         longitude = float(gps_fix["longitude"])
-        if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+        if not math.isfinite(latitude) or not math.isfinite(longitude) or not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
             raise ValueError("GPS 坐标超出有效范围。")
         if session_id is None:
             session_id = self.record_scan(rows, source="gps-associated")
