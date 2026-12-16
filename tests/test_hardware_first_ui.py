@@ -49,7 +49,7 @@ class HardwareFirstUiTests(unittest.TestCase):
         self.assertEqual(len(window.scan_rows), 1)
         self.assertEqual(len(window.ap_inventory.snapshot()), 1)
 
-        window._show_scan(([], "zero AP"))
+        window._show_scan(([], "zero AP"), {}, "windows-wlan-native")
         self.assertEqual(window.table.rowCount(), 0)
         self.assertEqual(window.scan_rows, [])
         self.assertEqual(len(window.ap_inventory.snapshot()), 1)
