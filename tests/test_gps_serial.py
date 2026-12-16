@@ -1,7 +1,7 @@
-import sys
-import types
 import unittest
 from unittest.mock import patch
+
+import serial.tools.list_ports
 
 from wifi_recon.services.gps_nmea import list_gps_serial_ports, read_gps_serial
 
@@ -40,8 +40,7 @@ class GpsSerialTests(unittest.TestCase):
             sentence("GPRMC,123519,V,4807.038,N,01131.000,E,0,0,230394,,,A"),
             sentence("GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,,,A"),
         ]
-        fake_serial = types.SimpleNamespace(Serial=FakeSerial)
-        with patch.dict(sys.modules, {"serial": fake_serial}):
+        with patch("serial.Serial", FakeSerial):
             fix = read_gps_serial("COM7", baudrate=9600, timeout_seconds=3)
         self.assertEqual(fix["serial_port"], "COM7")
         self.assertEqual(fix["baudrate"], 9600)
@@ -50,17 +49,7 @@ class GpsSerialTests(unittest.TestCase):
 
     def test_enumerates_ports_without_opening_them(self):
         port = types.SimpleNamespace(device="COM7", description="USB GPS Receiver")
-        list_ports = types.SimpleNamespace(comports=lambda: [port])
-        serial_tools = types.ModuleType("serial.tools")
-        serial_tools.list_ports = list_ports
-        fake_serial = types.ModuleType("serial")
-        fake_serial.__path__ = []
-        fake_serial.tools = serial_tools
-        with patch.dict(sys.modules, {
-            "serial": fake_serial,
-            "serial.tools": serial_tools,
-            "serial.tools.list_ports": list_ports,
-        }):
+        with patch("serial.tools.list_ports.comports", return_value=[port]):
             self.assertEqual(
                 list_gps_serial_ports(),
                 [{"device": "COM7", "description": "USB GPS Receiver"}],
