@@ -74,6 +74,29 @@ class HistoryStoreTests(unittest.TestCase):
         self.assertEqual(observation["observed_at"], "2026-12-14T00:00:05.000+00:00")
         self.assertEqual(observation["scan_freshness"], "current-scan")
 
+    def test_out_of_order_scan_does_not_overwrite_newer_ap_state(self):
+        self.store.record_scan([{
+            "ssid": "Current AP", "bssid": "00:11:22:33:44:66",
+            "signal_dbm": -42, "channel_num": 11, "band": "2.4 GHz",
+            "authentication": "WPA3-Personal", "encryption": "CCMP",
+            "observed_at": "2026-12-15T12:00:00+00:00",
+        }], source="newer-scan")
+        self.store.record_scan([{
+            "ssid": "<隐藏 SSID>", "bssid": "00:11:22:33:44:66",
+            "signal_dbm": -78, "channel_num": 1, "band": "2.4 GHz",
+            "authentication": "Unknown", "encryption": "Unknown",
+            "observed_at": "2026-12-15T11:00:00+00:00",
+        }], source="delayed-old-scan")
+
+        row = self.store.list_access_points()[0]
+        self.assertEqual(row["ssid"], "Current AP")
+        self.assertEqual(row["scan_count"], 2)
+        self.assertEqual(row["last_seen"], "2026-12-15T12:00:00.000+00:00")
+        self.assertEqual(row["last_signal_dbm"], -42)
+        self.assertEqual(row["last_channel_num"], 11)
+        self.assertEqual(row["authentication"], "WPA3-Personal")
+        self.assertEqual(row["encryption"], "CCMP")
+
     def test_percentage_signal_is_not_persisted_as_dbm(self):
         self.store.record_scan([{
             "ssid": "Percent Signal", "bssid": "00:11:22:33:44:09",
