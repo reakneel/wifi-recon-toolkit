@@ -36,7 +36,8 @@ class FakeSerial:
 class GpsSerialTests(unittest.TestCase):
     def test_reads_until_valid_rmc_and_preserves_serial_source(self):
         FakeSerial.payloads = [
-            b"$GPRMC,123519,V,4807.038,N,01131.000,E,0,0,230394,,,A*00\r\n",
+            b"$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,,,A*00\r\n",
+            sentence("GPRMC,123519,V,4807.038,N,01131.000,E,0,0,230394,,,A"),
             sentence("GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,,,A"),
         ]
         fake_serial = types.SimpleNamespace(Serial=FakeSerial)
@@ -54,6 +55,7 @@ class GpsSerialTests(unittest.TestCase):
         serial_tools.list_ports = list_ports
         fake_serial = types.ModuleType("serial")
         fake_serial.__path__ = []
+        fake_serial.tools = serial_tools
         with patch.dict(sys.modules, {
             "serial": fake_serial,
             "serial.tools": serial_tools,

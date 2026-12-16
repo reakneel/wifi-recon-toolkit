@@ -1,4 +1,4 @@
-"""Strict NMEA RMC parser for user-imported GPS logs (no OS location access)."""
+"""Strict NMEA RMC parser for imported logs and live serial GPS receivers."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
