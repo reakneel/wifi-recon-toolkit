@@ -215,6 +215,14 @@ class HistoryStoreTests(unittest.TestCase):
         self.assertEqual(session["interface_guid"], "guid-ax200")
         self.assertEqual(migrated.list_access_points()[0]["last_link_quality_pct"], 75)
 
+    def test_non_finite_gps_coordinates_are_rejected(self):
+        for latitude, longitude in ((float("nan"), 139.7), (35.6, float("inf"))):
+            with self.subTest(latitude=latitude, longitude=longitude):
+                with self.assertRaisesRegex(ValueError, "坐标"):
+                    self.store.record_geolocated_scan(
+                        [], {"latitude": latitude, "longitude": longitude}
+                    )
+
     def test_database_file_can_be_removed_after_operations(self):
         self.store.record_scan([])
         self.assertTrue(self.path.exists())
