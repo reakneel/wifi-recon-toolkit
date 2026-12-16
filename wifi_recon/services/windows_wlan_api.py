@@ -156,17 +156,23 @@ def filter_bss_entries_for_scan(
 
 def parse_bss_entry(entry: WLAN_BSS_ENTRY, information_elements: bytes = b"") -> dict:
     """Convert one WLAN_BSS_ENTRY into an AP row without inventing security data."""
-    length = min(int(entry.dot11Ssid.uSSIDLength), DOT11_SSID_MAX_LENGTH)
+    length = int(entry.dot11Ssid.uSSIDLength)
+    if not 0 <= length <= DOT11_SSID_MAX_LENGTH:
+        raise ValueError(f"Windows WLAN 返回了无效 SSID 长度：{length} bytes。")
     ssid_bytes = bytes(entry.dot11Ssid.ucSSID[:length])
     if not ssid_bytes:
         ssid = "<隐藏 SSID>"
     else:
         try:
-            ssid = ssid_bytes.decode("utf-8")
+            decoded_ssid = ssid_bytes.decode("utf-8")
         except UnicodeDecodeError:
-            # 802.11 SSIDs are opaque octet strings, not guaranteed UTF-8.
-            # Preserve undecodable identifiers instead of silently replacing bytes.
-            ssid = f"<非 UTF-8 SSID: {ssid_bytes.hex()}>"
+            decoded_ssid = ""
+        if decoded_ssid and decoded_ssid.isprintable():
+            ssid = decoded_ssid
+        else:
+            # SSIDs are opaque octets. Preserve invalid UTF-8 and control bytes
+            # in a stable display form rather than truncating or injecting controls.
+            ssid = f"<SSID bytes: {ssid_bytes.hex()}>"
     bssid = ":".join(f"{value:02x}" for value in entry.dot11Bssid)
     channel, band, frequency_mhz = channel_from_frequency_khz(entry.ulChCenterFrequency)
     rssi = int(entry.lRssi)
