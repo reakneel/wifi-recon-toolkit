@@ -36,8 +36,7 @@ class EnvironmentSurveyUiTests(unittest.TestCase):
             }
             window.adapter_combo.addItem("AR9271", first)
             window.adapter_combo.addItem("AX200", second)
-            window.backend_combo.addItem("Managed", "managed")
-            window.backend_combo.setCurrentIndex(0)
+            window.backend_combo.setCurrentIndex(window.backend_combo.findData("managed"))
             callbacks = {}
             with (
                 patch("wifi_recon.ui.main_window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes),
