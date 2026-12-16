@@ -779,7 +779,10 @@ class MainWindow(QMainWindow):
 
     def _show_passive_capture(self, result):
         self._show_capture_analysis(result)
-        self.statusBar().showMessage(f"被动抓包完成 · {result['frame_count']} 个管理帧")
+        self.statusBar().showMessage(
+            f"被动抓包完成 · {result.get('management_frame_count', result['frame_count'])} 个管理帧 · "
+            f"{result.get('ap_count', len(result.get('networks', [])))} 个 AP"
+        )
 
     def _show_capture_analysis(self, result):
         verdict = evaluate_capture_metadata(result)

@@ -36,16 +36,16 @@ Npcap Monitor Mode 被动扫描路径：
 - 只解析实际收到的 Beacon / Probe Response，包含 SSID、BSSID、信道、频率、Radiotap RSSI 和可用的 RSN/WPA 信息。
 - 不发送探测帧、不注入、不去认证、不干扰网络。
 
-### 后续路线模块（0.3–0.6，待按门禁逐项完成）
+### 0.3–0.6 阶段实现范围
 
-仓库当前包含以下模块代码和对应测试，但这些条目仅表示实现资产存在，不表示阶段已完成或已验收：
+以下是当前代码实现范围；自动化测试和目标 Windows 硬件验收仍需分别验证，不能互相替代：
 
 - **0.3 Npcap 兼容性与实时被动捕获：** Dot11Support、驱动服务、Npcap runtime、NPF GUID 和 Monitor Mode 前置检查；抓包结果区分 validated / partial / inconclusive。
-- **0.4 802.11 协议与射频分析：** 导入 PCAP/PCAPNG，解析 Beacon/Probe Response、BSSID、信道分布和 Radiotap RSSI；信道统计不冒充空口占用率。
-- **0.5 历史数据库与防御性审计：** 本地 SQLite 按 BSSID 持久化首次/最近发现、扫描次数和逐次观测；记录开放网络、WEP、Legacy Privacy、TKIP、旧版 WPA 等防御性发现。未知字段不会被当作开放网络。
-- **0.6 BLE/GPS/环境测绘：** Bleak Windows 后端被动接收附近 BLE 广播；导入用户提供的 NMEA RMC 日志；经明确确认后把当前 Wi-Fi/BLE 观测与 GPS fix 关联，并导出 GeoJSON。
+- **0.4 802.11 协议与射频分析：** 导入 PCAP/PCAPNG；解析全部可解码的 802.11 管理帧子类型计数，并独立解析 Beacon/Probe Response AP 清单；按实际观测呈现信道分布、Radiotap RSSI 摘要和协议层级。统计不冒充空口占用率。
+- **0.5 历史数据库与防御性审计：** 本地 SQLite 按 BSSID 持久化首次/最近发现、扫描次数和逐次观测；规则覆盖开放网络、WEP、Legacy Privacy、TKIP、旧版 WPA、WPA2/WPA3 过渡模式及 WPA3 Enterprise Suite-B。未知字段不会被当作开放网络。
+- **0.6 BLE/GPS/环境测绘：** Bleak Windows 后端被动接收 BLE 广播，保存服务 UUID、Manufacturer Data、Tx Power 和扫描模式；支持导入 NMEA RMC 日志及通过 USB/串口 GPS 实时读取有效 RMC fix；经用户确认后把 Wi-Fi/BLE 观测与 GPS fix 关联，并导出 GeoJSON。
 
-后续工作必须依照 0.2 → 0.3 → 0.4 → 0.5 → 0.6 顺序，补齐实现审查、异常路径、自动化测试、UI 数据流和打包验证后，才可将相应里程碑标记为完成。
+实现完成不等于硬件验收完成。0.4–0.6 仍须通过统一 CI，并在目标 Windows 10 机器上分别验证 AR9271/Npcap、AX200 WLAN、BLE 适配器和实际 GPS 串口设备。
 
 BLE 扫描不连接、不配对、不读取 GATT 特征。GPS 不自动读取系统位置。GeoJSON 包含精确坐标、SSID/BSSID 或 BLE 地址等信息，分享前请先检查。
 
