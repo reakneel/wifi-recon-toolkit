@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -11,7 +12,7 @@ def build_geojson(observations: list[dict]) -> dict:
     for item in observations or []:
         latitude = float(item["latitude"])
         longitude = float(item["longitude"])
-        if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+        if not math.isfinite(latitude) or not math.isfinite(longitude) or not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
             raise ValueError("GeoJSON 坐标超出有效范围。")
         properties = item.get("properties")
         if properties is None and item.get("properties_json"):
