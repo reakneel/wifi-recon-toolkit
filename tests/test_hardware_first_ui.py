@@ -13,6 +13,22 @@ class HardwareFirstUiTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_diagnostic_report_export_is_available_after_diagnostics(self):
+        with patch.object(MainWindow, "_refresh_adapters", lambda _self: None):
+            window = MainWindow()
+        self.assertFalse(window.export_diagnostics_button.isEnabled())
+        window._show_diagnostics({
+            "os": "Windows-10", "is_admin": False, "adapters": [],
+            "wireless_adapters": [], "managed_interfaces": [],
+            "wlan_interfaces_raw": "", "wireless_capabilities": "",
+            "capture_interfaces": [], "capture_interfaces_raw": "",
+            "tshark": None, "tshark_version": "", "npcap_service": "",
+            "npcap_dot11_support": None, "npcap_files": [], "notes": [],
+        })
+        self.assertTrue(window.export_diagnostics_button.isEnabled())
+        self.assertEqual(window.last_diagnostic_report["os"], "Windows-10")
+        window.close()
+
     def test_worker_forwards_progress_without_blocking_ui_thread(self):
         progress_messages = []
         results = []

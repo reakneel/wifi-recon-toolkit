@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import csv
+import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QThread, Signal
@@ -213,8 +215,13 @@ class MainWindow(QMainWindow):
         refresh.clicked.connect(self._refresh_adapters)
         run = QPushButton("运行驱动 / Npcap 诊断")
         run.clicked.connect(lambda: self._async(collect_diagnostics, self._show_diagnostics))
+        export = QPushButton("导出诊断报告 JSON")
+        export.clicked.connect(self._export_diagnostics)
+        export.setEnabled(False)
+        self.export_diagnostics_button = export
         controls.addWidget(refresh)
         controls.addWidget(run)
+        controls.addWidget(export)
         controls.addStretch()
         layout.addLayout(controls)
         self.diag = QTextEdit()
@@ -679,6 +686,8 @@ class MainWindow(QMainWindow):
             self._error(f"导出失败：{exc}")
 
     def _show_diagnostics(self, report: dict):
+        self.last_diagnostic_report = dict(report)
+        self.export_diagnostics_button.setEnabled(True)
         lines = [
             f"操作系统：{report.get('os')}",
             f"管理员权限：{report.get('is_admin')}",
@@ -710,6 +719,37 @@ class MainWindow(QMainWindow):
         ])
         self.diag.setPlainText("\n".join(lines))
         self.statusBar().showMessage("硬件诊断完成")
+
+    def _export_diagnostics(self):
+        report = getattr(self, "last_diagnostic_report", None)
+        if not isinstance(report, dict):
+            QMessageBox.information(self, "尚无诊断数据", "请先运行一次驱动 / Npcap 诊断。")
+            return
+        answer = QMessageBox.question(
+            self, "导出硬件诊断报告",
+            "诊断报告包含网卡名称、MAC 地址、PnP 设备标识、驱动信息和系统环境。请确认你愿意将这些设备信息保存到所选文件。",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "保存硬件诊断报告", "wifi-recon-diagnostics.json", "JSON (*.json)"
+        )
+        if not path:
+            return
+        payload = {
+            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "application": "WiFi Recon Toolkit",
+            "report": report,
+        }
+        try:
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, ensure_ascii=False, indent=2, default=str)
+                handle.write("\n")
+            self.statusBar().showMessage(f"硬件诊断报告已导出：{path}")
+        except OSError as exc:
+            self._error(f"导出硬件诊断报告失败：{exc}")
 
     def _show_capture_validation(self, report: dict):
         status = report.get("status", "not-ready")
