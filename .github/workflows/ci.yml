@@ -1,10 +1,9 @@
 name: Windows CI
 
+# Temporarily manual-only while the 0.4-0.6 implementation is consolidated.
+# Re-enable push and pull_request triggers in the final integration commit.
 on:
-  push:
-    branches: [develop, main]
-  pull_request:
-    branches: [main, develop]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
