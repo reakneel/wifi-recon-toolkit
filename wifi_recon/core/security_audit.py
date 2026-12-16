@@ -25,8 +25,6 @@ AKM_NAMES = {
     9: "FT-SAE",
     11: "Suite-B",
     12: "Suite-B-192",
-    11: "Suite-B",
-    12: "Suite-B-192",
     18: "OWE",
 }
 

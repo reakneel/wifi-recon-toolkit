@@ -1,7 +1,7 @@
 """Strict NMEA RMC parser for user-imported GPS logs (no OS location access)."""
 from __future__ import annotations
 
-from datetime import datetime, time, timezone
+from datetime import datetime, timezone
 import math
 from pathlib import Path
 import time
