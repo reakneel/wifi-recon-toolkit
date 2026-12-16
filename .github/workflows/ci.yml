@@ -1,7 +1,7 @@
 name: Windows CI
 
-# Temporarily manual-only while the 0.4-0.6 implementation is consolidated.
-# Re-enable push and pull_request triggers in the final integration commit.
+# Temporarily manual-only while roadmap implementation is consolidated.
+# Restore push and pull_request triggers after 0.4-0.6 are complete.
 on:
   workflow_dispatch:
 
