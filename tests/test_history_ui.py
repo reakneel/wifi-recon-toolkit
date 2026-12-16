@@ -33,7 +33,7 @@ class HistoryUiTests(unittest.TestCase):
                     "authentication": "Open", "encryption": "None",
                     "scan_backend": "windows-wlan-native",
                 }
-            ], "Native WLAN API scan complete"))
+            ], "Native WLAN API scan complete"), {}, "windows-wlan-native")
             self.assertEqual(len(store.list_access_points()), 1)
             self.assertEqual(len(store.list_findings()), 1)
             self.assertEqual(window.history_table.rowCount(), 1)

@@ -509,15 +509,16 @@ class MainWindow(QMainWindow):
         self.scan_log.clear()
         self._async(
             lambda progress: scan_wifi(adapter, backend=backend, progress_callback=progress),
-            self._show_scan,
+            lambda result, scan_adapter=adapter, scan_backend=backend: self._show_scan(
+                result, scan_adapter, scan_backend
+            ),
             with_progress=True,
         )
 
-    def _show_scan(self, result):
+    def _show_scan(self, result, adapter: dict, backend: str):
         rows, raw = result
         self.latest_scan_rows = [dict(row) for row in rows]
-        adapter = self.adapter_combo.currentData() or {}
-        source = rows[0].get("scan_backend") if rows else (self.backend_combo.currentData() or "unknown")
+        source = rows[0].get("scan_backend") if rows else (backend or "unknown")
         self.last_history_session = None
         history_warning = ""
         if self.history_store:

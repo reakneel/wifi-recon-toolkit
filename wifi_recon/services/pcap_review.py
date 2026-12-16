@@ -479,15 +479,16 @@ def capture_passive_80211(
             raise RuntimeError(result.stderr or result.stdout or "Npcap 被动抓包失败。")
         if not temporary_target.exists() or temporary_target.stat().st_size <= 24:
             raise RuntimeError("抓包完成但文件为空；没有产生有效 PCAP 数据。")
-        # Publish the new capture atomically only after TShark has produced a
-        # non-empty PCAP/PCAPNG file. An existing destination remains intact
-        # on every failure before this point.
+        # Parse the temporary capture before publishing it. A non-empty but
+        # corrupt file must not replace a previously valid destination.
+        from wifi_recon.services.radio_analysis import analyze_80211_capture
+        analysis = analyze_80211_capture(str(temporary_target))
+        # Publish only after the full parser/protocol-hierarchy pass succeeds.
         temporary_target.replace(target)
     finally:
         temporary_target.unlink(missing_ok=True)
 
-    from wifi_recon.services.radio_analysis import analyze_80211_capture
-    return analyze_80211_capture(str(target))
+    return analysis
 
 
 def summarize_80211_capture(path: str) -> dict:

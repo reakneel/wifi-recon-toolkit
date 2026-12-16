@@ -44,12 +44,12 @@ class HardwareFirstUiTests(unittest.TestCase):
             "signal_dbm": -50, "channel_num": 6, "band": "2.4 GHz",
             "authentication": "WPA2-Personal", "encryption": "CCMP",
             "scan_backend": "windows-wlan-native",
-        }], "one AP"))
+        }], "one AP"), {}, "windows-wlan-native")
         self.assertEqual(window.table.rowCount(), 1)
         self.assertEqual(len(window.scan_rows), 1)
         self.assertEqual(len(window.ap_inventory.snapshot()), 1)
 
-        window._show_scan(([], "zero AP"))
+        window._show_scan(([], "zero AP"), {}, "windows-wlan-native")
         self.assertEqual(window.table.rowCount(), 0)
         self.assertEqual(window.scan_rows, [])
         self.assertEqual(len(window.ap_inventory.snapshot()), 1)

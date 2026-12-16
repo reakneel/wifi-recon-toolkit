@@ -61,7 +61,48 @@ class CaptureInterfaceTests(unittest.TestCase):
             self.assertEqual(result["frame_count"], 1)
             self.assertTrue(output.exists())
             self.assertEqual(run.call_count, 6)
-            analyze.assert_called_once_with(str(output.resolve()))
+            analyze.assert_called_once()
+            analyzed_path = Path(analyze.call_args.args[0])
+            self.assertEqual(analyzed_path.parent.resolve(), output.parent.resolve())
+            self.assertNotEqual(analyzed_path, output.resolve())
+
+    @patch("wifi_recon.services.radio_analysis.analyze_80211_capture", side_effect=RuntimeError("invalid capture"))
+    @patch("wifi_recon.services.pcap_review._tshark_path", return_value="tshark.exe")
+    @patch("wifi_recon.services.pcap_review._wlanhelper_path", return_value="WlanHelper.exe")
+    @patch("wifi_recon.services.pcap_review._require_npcap_raw_80211", return_value=[])
+    @patch("wifi_recon.services.pcap_review._is_admin", return_value=True)
+    @patch("wifi_recon.services.pcap_review.run_command")
+    def test_unparseable_nonempty_capture_does_not_replace_existing_destination(
+        self, run, _admin, _preflight, _helper, _tshark, analyze
+    ):
+        def command(args, timeout=None):
+            if args[0] == "WlanHelper.exe":
+                if args[2] == "modes":
+                    return CommandResult(args, 0, "managed, monitor", "")
+                if args[2:4] == ["mode", "monitor"]:
+                    return CommandResult(args, 0, "Success", "")
+                if args[2] == "mode":
+                    return CommandResult(args, 0, "monitor", "")
+                if args[2:4] == ["channel", "6"]:
+                    return CommandResult(args, 0, "Success", "")
+                if args[2] == "channel":
+                    return CommandResult(args, 0, "6", "")
+            if args[0] == "tshark.exe":
+                Path(args[-1]).write_bytes(b"x" * 64)
+                return CommandResult(args, 0, "", "")
+            raise AssertionError(args)
+
+        run.side_effect = command
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "existing.pcapng"
+            original = b"previous-valid-capture"
+            output.write_bytes(original)
+            interface = r"\Device\NPF_{11111111-1111-1111-1111-111111111111}"
+            with self.assertRaisesRegex(RuntimeError, "invalid capture"):
+                capture_passive_80211(interface, str(output), 5, 6)
+            self.assertEqual(output.read_bytes(), original)
+            analyze.assert_called_once()
+            self.assertFalse(Path(analyze.call_args.args[0]).exists())
 
     @patch("wifi_recon.services.radio_analysis.analyze_80211_capture")
     @patch("wifi_recon.services.pcap_review._tshark_path", return_value="tshark.exe")
