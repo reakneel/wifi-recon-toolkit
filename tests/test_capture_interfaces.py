@@ -84,7 +84,7 @@ class CaptureInterfaceTests(unittest.TestCase):
             output = Path(directory) / "existing.pcapng"
             original = b"previous-valid-capture"
             output.write_bytes(original)
-            interface = r"\\Device\\NPF_{11111111-1111-1111-1111-111111111111}"
+            interface = r"\Device\NPF_{11111111-1111-1111-1111-111111111111}"
             with self.assertRaisesRegex(RuntimeError, "文件为空"):
                 capture_passive_80211(interface, str(output), 5, 6)
             self.assertEqual(output.read_bytes(), original)
