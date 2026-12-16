@@ -76,6 +76,7 @@ def build(installer: bool) -> list[Path]:
         "--hidden-import", "winrt.windows.devices.radios",
         "--hidden-import", "winrt.windows.foundation",
         "--hidden-import", "winrt.windows.storage.streams",
+        "--paths", str(ROOT),
         str(ROOT / "wifi_recon" / "main.py"),
     ]
     subprocess.run(command, cwd=ROOT, check=True)
