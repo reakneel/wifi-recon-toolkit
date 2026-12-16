@@ -711,8 +711,14 @@ class MainWindow(QMainWindow):
         lines = [
             result.get("message", ""),
             f"捕获证据判定：{verdict['status']} · {verdict['detail']}",
-            f"Beacon / Probe Response 管理帧：{result.get('frame_count', 0)}",
+            f"802.11 管理帧总数：{result.get('management_frame_count', result.get('frame_count', 0))}",
+            f"Beacon / Probe Response：{result.get('frame_count', 0)}",
             f"唯一 AP / BSSID：{result.get('ap_count', len(result.get('networks', [])))}",
+            "", "=== 管理帧子类型分布 ===",
+            *[
+                f"{item.get('name', 'Unknown')} ({item.get('value', '')})：{item.get('count', 0)}"
+                for item in result.get("management_subtype_counts", [])
+            ],
             "", "=== 信道分布（观察到的 AP / 管理帧，不代表空口占用率） ===",
         ]
         channels = result.get("channel_distribution", [])
