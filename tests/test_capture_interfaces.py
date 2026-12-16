@@ -75,14 +75,24 @@ class CaptureInterfaceTests(unittest.TestCase):
     def test_unparseable_nonempty_capture_does_not_replace_existing_destination(
         self, run, _admin, _preflight, _helper, _tshark, analyze
     ):
-        run.side_effect = [
-            CommandResult(["WlanHelper"], 0, "managed, monitor", ""),
-            CommandResult(["WlanHelper"], 0, "Success", ""),
-            CommandResult(["WlanHelper"], 0, "monitor", ""),
-            CommandResult(["WlanHelper"], 0, "Success", ""),
-            CommandResult(["WlanHelper"], 0, "6", ""),
-            CommandResult(["tshark.exe"], 0, "", ""),
-        ]
+        def command(args, timeout=None):
+            if args[0] == "WlanHelper":
+                if args[2] == "modes":
+                    return CommandResult(args, 0, "managed, monitor", "")
+                if args[2:4] == ["mode", "monitor"]:
+                    return CommandResult(args, 0, "Success", "")
+                if args[2] == "mode":
+                    return CommandResult(args, 0, "monitor", "")
+                if args[2:4] == ["channel", "6"]:
+                    return CommandResult(args, 0, "Success", "")
+                if args[2] == "channel":
+                    return CommandResult(args, 0, "6", "")
+            if args[0] == "tshark.exe":
+                Path(args[-1]).write_bytes(b"x" * 64)
+                return CommandResult(args, 0, "", "")
+            raise AssertionError(args)
+
+        run.side_effect = command
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "existing.pcapng"
             original = b"previous-valid-capture"
