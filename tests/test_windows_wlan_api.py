@@ -119,6 +119,22 @@ class FakeWlanApi:
 
 
 class NativeWlanBssTests(unittest.TestCase):
+    def test_wlan_bss_entry_matches_windows_abi_layout(self):
+        self.assertEqual(ctypes.sizeof(WLAN_BSS_ENTRY), 360)
+        self.assertEqual(WLAN_BSS_ENTRY.ullTimestamp.offset, 72)
+        self.assertEqual(WLAN_BSS_ENTRY.ullHostTimestamp.offset, 80)
+        self.assertEqual(WLAN_BSS_ENTRY.ulIeOffset.offset, 352)
+        self.assertEqual(WLAN_BSS_ENTRY.ulIeSize.offset, 356)
+
+    def test_non_utf8_ssid_bytes_are_preserved_instead_of_replaced(self):
+        entry = make_entry(ssid="")
+        raw_ssid = bytes([255, 254, 129])
+        entry.dot11Ssid.uSSIDLength = len(raw_ssid)
+        for index, value in enumerate(raw_ssid):
+            entry.dot11Ssid.ucSSID[index] = value
+        row = parse_bss_entry(entry)
+        self.assertEqual(row["ssid"], "<非 UTF-8 SSID: fffe81>")
+
     def test_bss_entry_decodes_ssid_bssid_rssi_channel_and_privacy(self):
         row = parse_bss_entry(make_entry())
         self.assertEqual(row["ssid"], "Cafe")
