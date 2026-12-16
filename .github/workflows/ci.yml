@@ -1,8 +1,9 @@
 name: Windows CI
 
-# Temporarily manual-only while roadmap implementation is consolidated.
-# Restore push and pull_request triggers after 0.4-0.6 are complete.
+# Run the consolidated Windows validation for pull requests; manual dispatch remains available.
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
