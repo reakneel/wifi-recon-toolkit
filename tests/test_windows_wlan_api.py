@@ -135,6 +135,20 @@ class NativeWlanBssTests(unittest.TestCase):
         row = parse_bss_entry(entry)
         self.assertEqual(row["ssid"], "<非 UTF-8 SSID: fffe81>")
 
+    def test_ssid_control_bytes_are_rendered_as_hex(self):
+        entry = make_entry(ssid="")
+        raw_ssid = bytes([65, 0, 66])
+        entry.dot11Ssid.uSSIDLength = len(raw_ssid)
+        for index, value in enumerate(raw_ssid):
+            entry.dot11Ssid.ucSSID[index] = value
+        self.assertEqual(parse_bss_entry(entry)["ssid"], "<SSID bytes: 410042>")
+
+    def test_invalid_ssid_length_is_rejected_instead_of_truncated(self):
+        entry = make_entry(ssid="")
+        entry.dot11Ssid.uSSIDLength = 33
+        with self.assertRaisesRegex(ValueError, "无效 SSID 长度"):
+            parse_bss_entry(entry)
+
     def test_bss_entry_decodes_ssid_bssid_rssi_channel_and_privacy(self):
         row = parse_bss_entry(make_entry())
         self.assertEqual(row["ssid"], "Cafe")
