@@ -127,11 +127,17 @@ class HistoryStoreTests(unittest.TestCase):
         )
         geo = self.store.list_geo_observations(session)
         self.assertEqual(len(geo), 2)
-        self.assertEqual(geo[0]["longitude"], 139.8)
-        self.assertEqual(geo[0]["properties"]["feature_type"], "wifi_ap")
-        self.assertEqual(geo[1]["properties"]["feature_type"], "bluetooth_le_device")
-        self.assertEqual(geo[1]["observed_at"], "2026-12-14T00:00:10+00:00")
-        self.assertEqual(geo[1]["properties"]["gps_fix_observed_at"], "2026-12-14T00:01:00Z")
+        # Observations are ordered by their own observation timestamps, which
+        # may differ between Wi-Fi and BLE. Assert by feature type, not row index.
+        by_type = {item["properties"]["feature_type"]: item for item in geo}
+        wifi = by_type["wifi_ap"]
+        bluetooth = by_type["bluetooth_le_device"]
+        self.assertEqual(wifi["longitude"], 139.8)
+        self.assertEqual(wifi["latitude"], 35.7)
+        self.assertEqual(bluetooth["longitude"], 139.8)
+        self.assertEqual(bluetooth["latitude"], 35.7)
+        self.assertEqual(bluetooth["observed_at"], "2026-12-14T00:00:10+00:00")
+        self.assertEqual(bluetooth["properties"]["gps_fix_observed_at"], "2026-12-14T00:01:00Z")
         self.assertEqual(self.store.list_access_points()[0]["scan_count"], 1)
 
     def test_invalid_gps_coordinates_are_rejected(self):
