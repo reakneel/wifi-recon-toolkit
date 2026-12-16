@@ -51,7 +51,7 @@ class CaptureInterfaceTests(unittest.TestCase):
                     if args[2] == "channel":
                         return CommandResult(args, 0, "6", "")
                 if args[0] == "tshark.exe":
-                    output.write_bytes(b"x" * 64)
+                    Path(args[-1]).write_bytes(b"x" * 64)
                     return CommandResult(args, 0, "", "")
                 raise AssertionError(args)
 
@@ -62,6 +62,33 @@ class CaptureInterfaceTests(unittest.TestCase):
             self.assertTrue(output.exists())
             self.assertEqual(run.call_count, 6)
             analyze.assert_called_once_with(str(output.resolve()))
+
+    @patch("wifi_recon.services.radio_analysis.analyze_80211_capture")
+    @patch("wifi_recon.services.pcap_review._tshark_path", return_value="tshark.exe")
+    @patch("wifi_recon.services.pcap_review._wlanhelper_path", return_value="WlanHelper.exe")
+    @patch("wifi_recon.services.pcap_review._require_npcap_raw_80211", return_value=[])
+    @patch("wifi_recon.services.pcap_review._is_admin", return_value=True)
+    @patch("wifi_recon.services.pcap_review.run_command")
+    def test_empty_new_capture_does_not_reuse_or_destroy_existing_destination(
+        self, run, _admin, _preflight, _helper, _tshark, analyze
+    ):
+        run.side_effect = [
+            CommandResult(["WlanHelper"], 0, "managed, monitor", ""),
+            CommandResult(["WlanHelper"], 0, "Success", ""),
+            CommandResult(["WlanHelper"], 0, "monitor", ""),
+            CommandResult(["WlanHelper"], 0, "Success", ""),
+            CommandResult(["WlanHelper"], 0, "6", ""),
+            CommandResult(["tshark.exe"], 0, "", ""),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "existing.pcapng"
+            original = b"previous-valid-capture"
+            output.write_bytes(original)
+            interface = r"\Device\NPF_{11111111-1111-1111-1111-111111111111}"
+            with self.assertRaisesRegex(RuntimeError, "文件为空"):
+                capture_passive_80211(interface, str(output), 5, 6)
+            self.assertEqual(output.read_bytes(), original)
+            analyze.assert_not_called()
 
     @patch("wifi_recon.services.pcap_review._is_admin", return_value=True)
     @patch("wifi_recon.services.pcap_review._require_npcap_raw_80211", return_value=[])
