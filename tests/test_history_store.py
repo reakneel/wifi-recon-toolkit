@@ -121,6 +121,18 @@ class HistoryStoreTests(unittest.TestCase):
         self.assertEqual(levels["Legacy"], "MEDIUM")
         self.assertNotIn("Unknown", levels)
 
+    def test_malformed_bssid_values_are_not_normalized_into_fake_assets(self):
+        session = self.store.record_scan([
+            {"ssid": "Malformed", "bssid": "not-a-bssid-aa:bb:cc:dd:ee:ff"},
+            {"ssid": "Extra bytes", "bssid": "aa:bb:cc:dd:ee:ff:11"},
+            {"ssid": "Valid compact", "bssid": "001122334455"},
+        ])
+        rows = self.store.list_access_points()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["bssid"], "00:11:22:33:44:55")
+        self.assertEqual(self.store.list_sessions()[0]["id"], session)
+        self.assertEqual(self.store.list_sessions()[0]["ap_count"], 1)
+
     def test_empty_scan_is_recorded_but_bssidless_rows_do_not_create_fake_assets(self):
         session = self.store.record_scan([
             {"ssid": "no-bssid", "bssid": "", "authentication": "Open"},

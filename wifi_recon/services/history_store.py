@@ -26,8 +26,13 @@ def _timestamp() -> str:
 
 
 def _normal_bssid(value: str | None) -> str:
-    parts = re.findall(r"[0-9a-fA-F]{2}", str(value or ""))
-    return ":".join(part.lower() for part in parts) if len(parts) == 6 else ""
+    text = str(value or "").strip()
+    if re.fullmatch(r"(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}", text):
+        return text.replace("-", ":").lower()
+    if re.fullmatch(r"[0-9a-fA-F]{12}", text):
+        compact = text.lower()
+        return ":".join(compact[index:index + 2] for index in range(0, 12, 2))
+    return ""
 
 
 def _normalize_observed_at(value, fallback: str) -> str:
