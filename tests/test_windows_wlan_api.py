@@ -133,7 +133,7 @@ class NativeWlanBssTests(unittest.TestCase):
         for index, value in enumerate(raw_ssid):
             entry.dot11Ssid.ucSSID[index] = value
         row = parse_bss_entry(entry)
-        self.assertEqual(row["ssid"], "<非 UTF-8 SSID: fffe81>")
+        self.assertEqual(row["ssid"], "<SSID bytes: fffe81>")
 
     def test_ssid_control_bytes_are_rendered_as_hex(self):
         entry = make_entry(ssid="")
