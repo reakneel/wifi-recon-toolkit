@@ -67,10 +67,13 @@ class EnvironmentSurveyUiTests(unittest.TestCase):
                 "name": "BLE Sensor", "address": "AA:BB:CC:DD:EE:FF",
                 "rssi": -64, "service_uuids": ["180F"],
                 "observed_at": "2026-12-14T00:00:00+00:00",
-                "scan_mode": "passive",
+                "scan_mode": "passive", "manufacturer_data": {"76": "0102"}, "tx_power": -4,
             }])
             self.assertEqual(window.ble_table.rowCount(), 1)
             self.assertEqual(window.bluetooth_rows[0]["scan_mode"], "passive")
+            self.assertEqual(window.ble_table.columnCount(), 8)
+            self.assertEqual(window.ble_table.item(0, 4).text(), "76=0102")
+            self.assertEqual(window.ble_table.item(0, 5).text(), "-4")
             fix = {
                 "latitude": 35.6, "longitude": 139.7,
                 "observed_at": "2026-12-14T00:00:00+00:00",

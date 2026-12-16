@@ -315,9 +315,10 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.gps_status)
 
         layout.addWidget(QLabel("附近 BLE 广播设备（被动接收；不会连接或配对）"))
-        self.ble_table = QTableWidget(0, 5)
+        self.ble_table = QTableWidget(0, 8)
         self.ble_table.setHorizontalHeaderLabels([
-            "设备名称", "BLE 地址", "RSSI", "Service UUID", "观察时间（UTC）",
+            "设备名称", "BLE 地址", "RSSI", "Service UUID", "Manufacturer Data",
+            "Tx Power", "扫描模式", "观察时间（UTC）",
         ])
         self.ble_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.ble_table.horizontalHeader().setStretchLastSection(True)
@@ -340,9 +341,12 @@ class MainWindow(QMainWindow):
         self.bluetooth_rows = [dict(row) for row in rows]
         self.ble_table.setRowCount(len(rows))
         for index, item in enumerate(rows):
+            manufacturer = item.get("manufacturer_data") or {}
             values = [
                 item.get("name"), item.get("address"), item.get("rssi"),
-                ", ".join(item.get("service_uuids") or []), item.get("observed_at"),
+                ", ".join(item.get("service_uuids") or []),
+                "; ".join(f"{key}={value}" for key, value in sorted(manufacturer.items())),
+                item.get("tx_power"), item.get("scan_mode"), item.get("observed_at"),
             ]
             for column, value in enumerate(values):
                 self.ble_table.setItem(index, column, QTableWidgetItem(str(value or "")))

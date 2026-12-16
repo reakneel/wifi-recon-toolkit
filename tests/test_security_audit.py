@@ -127,6 +127,7 @@ class SecurityAuditTests(unittest.TestCase):
         result = parse_tshark_security_fields("1", "2,8", "4", "4", "", "", "")
         self.assertEqual(result["authentication"], "WPA2/WPA3 Transition")
         self.assertEqual(result["encryption"], "CCMP")
+        self.assertEqual(audit_security(result["authentication"], result["encryption"])["level"], "MEDIUM")
         opened = parse_tshark_security_fields("0", "", "", "", "", "", "")
         self.assertEqual(opened["authentication"], "Open")
         self.assertEqual(opened["encryption"], "None")

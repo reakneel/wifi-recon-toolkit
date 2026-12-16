@@ -324,6 +324,11 @@ def audit_security(authentication: str, encryption: str) -> dict:
             "level": "UNKNOWN", "label": "RSN 认证套件未完整解码",
             "advice": "观察到 RSN 信息元素，但认证套件字段不完整；不能据此断言具体 WPA2/WPA3 模式或风险等级。",
         }
+    if "transition" in auth:
+        return {
+            "level": "MEDIUM", "label": "WPA2/WPA3 过渡模式",
+            "advice": "该网络同时提供 WPA2-PSK 与 WPA3-SAE 兼容模式；旧客户端可能回退到 WPA2。条件允许时优先使用 WPA3-only 配置。",
+        }
     if "wpa3" in auth or auth == "owe":
         return {
             "level": "LOW", "label": "现代无线安全配置",
