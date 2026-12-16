@@ -1,0 +1,4 @@
+# Build-only dependencies; runtime users only need requirements.txt.
+-r requirements.txt
+build>=1.2,<2
+pyinstaller>=6.10,<7
